@@ -10,7 +10,7 @@ The owner writes in Hinglish. Reply in Hinglish unless asked otherwise.
 npm install
 npm run dev                    # live data, http://localhost:3000
 HACKHUNT_MOCK=1 npm run dev    # fixtures only, no network (PowerShell: $env:HACKHUNT_MOCK=1; npm run dev)
-npm test                       # tsx tests/run.ts — adapter + finalize tests against tests/fixtures
+npm test                       # tsx tests/run.ts — 28 tests: adapters (fixtures), finalize/merge, geo, filters, format, paging
 npx tsc --noEmit               # typecheck
 npm run build                  # Next production build
 ```
@@ -108,13 +108,13 @@ Frontend, SEO, performance
 
 Tooling
 - **T1** No ESLint/Prettier, no CI. (Git repo initialised 2026-12-04.)
-- **T2** Tests cover adapters and `finalize` only; nothing for `filters.ts` or `format.ts`.
+- ✅ **T2** Tests cover adapters and `finalize` only; nothing for `filters.ts` or `format.ts`.
 
 ## Roadmap
 
 One commit per step. Run `npm test`, `npx tsc --noEmit` and `npm run build` before each commit.
 
-Phase 1, data bugs (in progress first):
+Phase 1, data bugs: ✅ done 2026-12-04 (commits 53c034a → the "Add tests for filters and formatting" commit).
 1. Closed events out (B1, B2, B3): `finalize()` drops events whose registration deadline has passed. Remove the `ongoing` status and the "Happening now" chip. The client re-checks expiry on every render and when the tab regains focus. `countdown()` never says "Live". CDN `stale-while-revalidate` goes down from 24h to 1h.
 2. Merge cross-listed events (B4, F6): match on title **and** dates within ±7 days. Merged row gets `alternates: {source, url}[]` and an "Apply on …" picker. Saved/Applied marks also match alternate ids, so they survive a source switch.
 3. Unknown ≠ no (F1, B5, B6): `soloAllowed / beginner / freeEntry` become `true | false | undefined`. Filters keep unknown events with a "check on event page" note. Devpost country is inferred from the location text (Indian cities/states plus country names); otherwise unknown with a note. Devpost deadline gets refined from `time_left_to_submission` ("about 9 hours left") and is marked approximate.

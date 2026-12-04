@@ -11,8 +11,9 @@ import { eventKey, finalize } from "../lib/aggregate";
 import { hasMark, idsOf, isDegraded, sourcesOf } from "../lib/types";
 import { fetchPaged } from "../lib/util";
 import { isClosed } from "../lib/status";
-import { countdown, dateRange, fullDateTime, inrShort, listJoin, prizeView, shortDate } from "../lib/format";
-import { DEFAULT_FILTERS, applyFilters, filtersFromQuery } from "../lib/filters";
+import { calendarUrl, countdown, dateRange, fullDateTime, inrShort, listJoin, prizeView, shortDate, teamLabel } from "../lib/format";
+import { DEFAULT_FILTERS, applyFilters, filtersFromQuery, filtersToQuery, type Filters, type SortKey } from "../lib/filters";
+import type { Hackathon, Mode } from "../lib/types";
 
 const fx = (f: string) => readFileSync(join(__dirname, "fixtures", f), "utf8");
 /** Fixed fetch time so "about 9 hours left" in the fixture always means 18:00 UTC. */
@@ -305,6 +306,69 @@ test("degraded feeds and footer wording", () => {
   assert.equal(listJoin(["MLH"]), "MLH");
   assert.equal(listJoin(["MLH", "Unstop"]), "MLH and Unstop");
   assert.equal(listJoin(["MLH", "Unstop", "Devpost"]), "MLH, Unstop and Devpost");
+});
+
+const sample = () => {
+  const [df] = JSON.parse(fx("devfolio.json")).result.map(normalizeDevfolio);
+  return { ...df, inviteOnly: false, themes: [], tags: [] } as Hackathon;
+};
+const NOW = +new Date("2026-12-04T10:00:00Z");
+const NO_MARKS = { saved: new Set<string>(), applied: new Set<string>() };
+
+test("filters survive a round trip through the URL", () => {
+  const f = { ...DEFAULT_FILTERS, q: "ai web3", modes: ["online", "hybrid"] as Mode[], country: "India", within: 7,
+    cashOnly: true, hideInvite: false, sort: "prize" as const, tab: "saved" as const };
+  assert.deepEqual(filtersFromQuery(filtersToQuery(f)), f);
+  assert.equal(filtersToQuery(DEFAULT_FILTERS), ""); // defaults keep the URL clean
+  assert.equal(filtersFromQuery("sort=bogus&tab=bogus&within=abc").sort, "deadline");
+});
+
+test("search, invite-only, theme, mode and tabs", () => {
+  const a = { ...sample(), id: "a", title: "Kerala AI Sprint", themes: ["AI"], mode: "online" as const };
+  const b = { ...sample(), id: "b", title: "Web3 Jam", inviteOnly: true, mode: "in-person" as const };
+  const ids = (f: Partial<Filters>, marks = NO_MARKS) => applyFilters([a, b], { ...DEFAULT_FILTERS, ...f }, marks, NOW).sure.map((h) => h.id);
+  assert.deepEqual(ids({}), ["a"]); // invite-only hidden by default
+  assert.deepEqual(ids({ hideInvite: false }).sort(), ["a", "b"]);
+  assert.deepEqual(ids({ q: "kerala sprint" }), ["a"]); // every word must match
+  assert.deepEqual(ids({ q: "kerala jam" }), []);
+  assert.deepEqual(ids({ theme: "AI" }), ["a"]);
+  assert.deepEqual(ids({ modes: ["in-person"], hideInvite: false }), ["b"]);
+  assert.deepEqual(ids({ tab: "applied", hideInvite: false }, { saved: new Set(), applied: new Set(["b"]) }), ["b"]);
+});
+
+test("sort orders", () => {
+  const mk = (id: string, deadline: string, prizeUSD?: number, participants?: number) =>
+    ({ ...sample(), id, deadline, prizeUSD, participants, startDate: undefined });
+  const list = [mk("late", "2026-12-30T00:00:00Z", 100, 5), mk("soon", "2026-12-06T00:00:00Z", 5000, 50), mk("mid", "2026-12-15T00:00:00Z", undefined, 500)];
+  const order = (sort: SortKey) => applyFilters(list, { ...DEFAULT_FILTERS, sort }, NO_MARKS, NOW).sure.map((h) => h.id);
+  assert.deepEqual(order("deadline"), ["soon", "mid", "late"]);
+  assert.deepEqual(order("prize"), ["soon", "late", "mid"]);
+  assert.deepEqual(order("popular"), ["mid", "soon", "late"]);
+  assert.deepEqual(order("start"), ["soon", "mid", "late"]); // falls back to deadline when start is unknown
+});
+
+test("countdown colours and labels", () => {
+  const at = (ms: number, extra: Partial<Hackathon> = {}) => countdown({ ...sample(), deadline: new Date(NOW + ms).toISOString(), ...extra }, NOW);
+  const H = 3600000, D = 24 * H;
+  assert.deepEqual(at(5 * H), { big: "5h", unit: "to apply", tone: "urgent" });
+  assert.deepEqual(at(3 * D), { big: "3d", unit: "to apply", tone: "urgent" });
+  assert.equal(at(6 * D).tone, "soon");
+  assert.equal(at(20 * D).tone, "calm");
+  assert.equal(at(90 * D).big, "4 Mar"); // far away: show the date
+  assert.equal(at(2 * D, { source: "mlh" }).unit, "until it starts");
+  assert.equal(at(2 * D, { deadlineApprox: true }).unit, "to apply (approx.)");
+  assert.equal(countdown({ ...sample(), deadline: undefined }, NOW).big, "—");
+});
+
+test("team label and calendar link", () => {
+  const t = (teamMin?: number, teamMax?: number) => teamLabel({ ...sample(), teamMin, teamMax });
+  assert.equal(t(1, 1), "Solo");
+  assert.equal(t(1, 4), "Team 1–4");
+  assert.equal(t(undefined, 4), "Team of 4");
+  assert.equal(t(undefined, undefined), undefined);
+  const url = new URL(calendarUrl({ ...sample(), title: "X", deadline: "2026-12-05T18:29:00.000Z", url: "https://x.dev" })!);
+  assert.equal(url.searchParams.get("dates"), "20261205T172900Z/20261205T182900Z");
+  assert.equal(url.searchParams.get("text"), "Deadline: X");
 });
 
 (async () => {
