@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import SiteNav from "@/components/SiteNav";
+import { SITE_URL } from "@/lib/seo";
 import "./globals.css";
 
 // Self-hosted by next/font: no request to Google from the visitor, no layout shift while fonts load.
@@ -8,6 +9,10 @@ const geist = Geist({ subsets: ["latin"], variable: "--font-geist", display: "sw
 const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono", display: "swap" });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
+  alternates: { canonical: "/" },
+  applicationName: "HackHunt",
+  keywords: ["hackathon", "hackathons in India", "online hackathon", "student hackathon", "Devfolio", "Unstop", "Devpost", "MLH", "company hackathon", "PPI"],
   title: {
     default: "HackHunt: every open hackathon for Indian students, in one list",
     template: "%s · HackHunt",
@@ -15,9 +20,17 @@ export const metadata: Metadata = {
   description:
     "Online and in-person hackathons from Devpost, MLH, Devfolio, Unstop, HackerEarth and Hack2skill, sorted by deadline, with prizes in rupees and a tracker for your applications.",
   openGraph: {
-    title: "HackHunt",
-    description: "Every hackathon you can still get into, sorted by deadline. Track your applications from saved to submitted.",
+    title: "HackHunt: every hackathon you can still get into",
+    description: "One list from Devpost, MLH, Devfolio, Unstop, HackerEarth, Hack2skill and company sites, sorted by deadline. Track your applications from saved to submitted.",
     type: "website",
+    url: "/",
+    siteName: "HackHunt",
+    locale: "en_IN",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "HackHunt: every hackathon you can still get into",
+    description: "One list of open hackathons for Indian students, sorted by deadline, with a tracker for your applications.",
   },
 };
 

@@ -25,20 +25,48 @@ export function countdown(h: Hackathon, now = Date.now()): Countdown {
 
 /** Audience is India for now: every real timestamp is shown in IST, whatever the visitor's own clock says. */
 export const TIME_ZONE = "Asia/Kolkata";
-/** Calendar-only dates (Devpost, MLH) are stored as UTC midnight, so they are shown in UTC to keep the day right. */
-const zoneFor = (allDay?: boolean) => (allDay ? "UTC" : TIME_ZONE);
+const IST_OFFSET = 330 * 60000; // India has no daylight saving: always UTC+5:30
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+/**
+ * The date's calendar fields in IST, or in UTC for calendar-only dates (Devpost, MLH store those as UTC midnight).
+ * Plain arithmetic instead of Intl, so the server-rendered HTML and the browser produce exactly the same text
+ * (ICU versions differ on details like "am" vs "AM", which would break hydration).
+ */
+function fields(iso: string, allDay = false) {
+  const d = new Date(+new Date(iso) + (allDay ? 0 : IST_OFFSET));
+  return { y: d.getUTCFullYear(), m: d.getUTCMonth(), day: d.getUTCDate(), h: d.getUTCHours(), min: d.getUTCMinutes() };
+}
+
+/** "5 Dec" */
 export function shortDate(iso: string, allDay = false): string {
-  return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: zoneFor(allDay) });
+  const f = fields(iso, allDay);
+  return `${f.day} ${MON[f.m]}`;
 }
 
 /** "5 Dec 2026, 11:30 pm IST" */
 export function fullDateTime(iso: string): string {
-  return `${new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: TIME_ZONE })} IST`;
+  const f = fields(iso);
+  const h12 = f.h % 12 || 12;
+  return `${f.day} ${MON[f.m]} ${f.y}, ${h12}:${String(f.min).padStart(2, "0")} ${f.h < 12 ? "am" : "pm"} IST`;
+}
+
+/** "Jun 2027" for a calendar date. */
+export function monthYear(iso: string): string {
+  const f = fields(iso, true);
+  return `${MON[f.m]} ${f.y}`;
 }
 
 function yearOf(iso: string, allDay?: boolean): number {
-  return Number(new Date(iso).toLocaleDateString("en-IN", { year: "numeric", timeZone: zoneFor(allDay) }));
+  return fields(iso, allDay).y;
+}
+
+/** Indian digit grouping without Intl: 1234567 → "12,34,567". */
+export function groupIN(n: number): string {
+  const s = String(Math.round(Math.abs(n)));
+  const last3 = s.slice(-3), rest = s.slice(0, -3);
+  const grouped = rest ? `${rest.replace(/\B(?=(\d{2})+(?!\d))/g, ",")},${last3}` : last3;
+  return (n < 0 ? "-" : "") + grouped;
 }
 
 export function dateRange(h: Hackathon): string | undefined {
@@ -68,7 +96,7 @@ export function inrShort(n: number): string {
   const one = (x: number) => (x >= 100 ? Math.round(x).toString() : x.toFixed(1).replace(/\.0$/, ""));
   if (n >= 1e7) return `₹${one(n / 1e7)} crore`;
   if (n >= 1e5) return `₹${one(n / 1e5)} lakh`;
-  return `₹${Math.round(n).toLocaleString("en-IN")}`;
+  return `₹${groupIN(n)}`;
 }
 
 export interface PrizeView {

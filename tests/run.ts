@@ -11,6 +11,8 @@ import { normalizeHack2skill } from "../lib/sources/hack2skill";
 import { eventKey, finalize } from "../lib/aggregate";
 import { hasMark, idsOf, isDegraded, sourcesOf } from "../lib/types";
 import { fetchPaged } from "../lib/util";
+import { eventsJsonLd } from "../lib/seo";
+import { groupIN } from "../lib/format";
 import { attachPrograms, nextOpening, programAsHackathon, programEvents, programMatches, programViews } from "../lib/programs";
 import { loadPrograms } from "../lib/programs-data";
 import {
@@ -522,6 +524,28 @@ test("company programs: filters and tracking before a program opens", () => {
   s = refreshFromFeed(s, june);
   assert.equal(s.items["company-flipkart-grid"].snapshot.deadline, "2027-07-07T00:00:00Z");
   assert.equal(s.items["company-flipkart-grid"].snapshot.opensHint, undefined);
+});
+
+test("SEO: events JSON-LD is safe inside <script> and lists only events with a start date", () => {
+  const now = +new Date("2026-12-04T10:00:00Z");
+  const evil = { ...sample(), id: "a", title: "Hack</script><script>alert(1)</script>", startDate: "2026-12-10T00:00:00Z", deadline: "2026-12-09T00:00:00Z", mode: "online" as const };
+  const noStart = { ...sample(), id: "b", startDate: undefined, deadline: "2026-12-09T00:00:00Z" };
+  const closed = { ...evil, id: "c", deadline: "2026-12-01T00:00:00Z" };
+  const out = eventsJsonLd([evil, noStart, closed], now);
+  assert.ok(!out.includes("<"));
+  const doc = JSON.parse(out);
+  assert.equal(doc.itemListElement.length, 1);
+  assert.equal(doc.itemListElement[0].item.name, evil.title); // the text itself survives the escaping
+  assert.equal(doc.itemListElement[0].item.location["@type"], "VirtualLocation");
+});
+
+test("formatting is plain arithmetic (same on server and browser)", () => {
+  assert.equal(groupIN(1234567), "12,34,567");
+  assert.equal(groupIN(100000), "1,00,000");
+  assert.equal(groupIN(999), "999");
+  assert.equal(fullDateTime("2026-12-04T18:00:00Z"), "4 Dec 2026, 11:30 pm IST");
+  assert.equal(fullDateTime("2026-12-04T06:35:00Z"), "4 Dec 2026, 12:05 pm IST");
+  assert.equal(shortDate("2026-12-04T19:00:00Z"), "5 Dec"); // after 18:30 UTC it's already tomorrow in India
 });
 
 (async () => {

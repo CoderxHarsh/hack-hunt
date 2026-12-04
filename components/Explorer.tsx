@@ -54,8 +54,17 @@ function toggleIn<T>(list: T[], v: T): T[] {
   return list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
 }
 
-export default function Explorer() {
-  const [feed, setFeed] = useState<FeedResponse | null>(null);
+export default function Explorer({
+  initialFeed = null,
+  renderedAt,
+}: {
+  /** The feed rendered on the server (app/page.tsx). Null when the server couldn't get one: the client fetches it. */
+  initialFeed?: FeedResponse | null;
+  /** When the server rendered the page; the first client render uses it so the HTML matches. */
+  renderedAt?: number;
+}) {
+  const [feed, setFeed] = useState<FeedResponse | null>(initialFeed);
+  const fromServer = initialFeed !== null;
   const [error, setError] = useState<string | null>(null);
   const [f, setF] = useState<Filters>(DEFAULT_FILTERS);
   const [ready, setReady] = useState(false);
@@ -74,8 +83,8 @@ export default function Explorer() {
   useEffect(() => {
     setF(filtersFromQuery(window.location.search));
     setReady(true);
-    load();
-  }, [load]);
+    if (!fromServer) load();
+  }, [load, fromServer]);
 
   useEffect(() => {
     if (!ready) return;
@@ -94,7 +103,7 @@ export default function Explorer() {
 
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setF((prev) => ({ ...prev, [k]: v }));
 
-  const now = useNow();
+  const now = useNow(renderedAt);
   // The feed can be up to ~2h old (CDN cache), so drop anything that closed since it was built.
   const all = useMemo(() => (feed?.hackathons ?? []).filter((h) => !isClosed(h, now)), [feed, now]);
   const res = useMemo(() => applyFilters(all, f, now), [all, f, now]);
@@ -164,19 +173,19 @@ export default function Explorer() {
             <dl className="stats enter-up" style={{ ["--d" as string]: 2 }}>
               <div>
                 <dt>open now</dt>
-                <dd>{feed ? <CountUp to={all.length} /> : "—"}</dd>
+                <dd>{feed ? <CountUp to={all.length} animate={!fromServer} /> : "—"}</dd>
               </div>
               <div>
                 <dt>in India</dt>
-                <dd>{feed ? <CountUp to={inIndia} /> : "—"}</dd>
+                <dd>{feed ? <CountUp to={inIndia} animate={!fromServer} /> : "—"}</dd>
               </div>
               <div className="stats__hot">
                 <dt>close in 3 days</dt>
-                <dd>{feed ? <CountUp to={closingSoon} /> : "—"}</dd>
+                <dd>{feed ? <CountUp to={closingSoon} animate={!fromServer} /> : "—"}</dd>
               </div>
               <div>
                 <dt>taking registrations</dt>
-                <dd>{feed ? <CountUp to={openCount} /> : "—"}</dd>
+                <dd>{feed ? <CountUp to={openCount} animate={!fromServer} /> : "—"}</dd>
               </div>
             </dl>
           </div>

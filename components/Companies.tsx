@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { FeedResponse, Hackathon } from "@/lib/types";
-import { countdown, fullDateTime, shortDate } from "@/lib/format";
+import { countdown, fullDateTime, monthYear, shortDate } from "@/lib/format";
 import { HIRING_PERKS, PERK_LABEL, programAsHackathon, type ProgramView } from "@/lib/programs";
 import { findItem, track } from "@/lib/tracker";
 import { useTracker } from "./useTracker";
@@ -11,16 +11,21 @@ import { useNow } from "./useNow";
 
 type Region = "all" | "india" | "global";
 
-const monthYear = (iso: string) =>
-  new Date(iso).toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" });
 
-export default function Companies() {
-  const [feed, setFeed] = useState<FeedResponse | null>(null);
+export default function Companies({
+  initialFeed = null,
+  renderedAt,
+}: {
+  /** Rendered on the server (app/companies/page.tsx); null means the browser fetches it. */
+  initialFeed?: FeedResponse | null;
+  renderedAt?: number;
+}) {
+  const [feed, setFeed] = useState<FeedResponse | null>(initialFeed);
   const [error, setError] = useState<string | null>(null);
   const [region, setRegion] = useState<Region>("all");
   const [hiringOnly, setHiringOnly] = useState(false);
   const [tracker, updateTracker] = useTracker();
-  const now = useNow();
+  const now = useNow(renderedAt);
 
   const load = useCallback(() => {
     setError(null);
@@ -29,7 +34,9 @@ export default function Companies() {
       .then(setFeed)
       .catch((e) => setError(String(e.message ?? e)));
   }, []);
-  useEffect(load, [load]);
+  useEffect(() => {
+    if (!initialFeed) load();
+  }, [load, initialFeed]);
 
   const events = useMemo(() => new Map((feed?.hackathons ?? []).map((h) => [h.id, h])), [feed]);
   const shown = useMemo(

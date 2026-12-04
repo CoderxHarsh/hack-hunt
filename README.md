@@ -16,6 +16,7 @@ Every open hackathon in one list: online and in person, from **Devpost, MLH, Dev
 - Add any deadline to Google Calendar in one click
 - Filters live in the URL, so you can share a link like `/?modes=online&cashOnly=1&within=7`
 - Public JSON API at `/api/hackathons` (CORS enabled)
+- Search-friendly: the list and the company programs are rendered on the server (refreshed every 30 minutes), with schema.org Event data, a share image, sitemap and robots.txt
 
 ## Run locally
 

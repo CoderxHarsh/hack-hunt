@@ -30,9 +30,11 @@ There is no ESLint, Prettier or CI yet. Git repo on `main` (see Decisions for co
 
 ```
 app/layout.tsx                 metadata, next/font, favicon, skip link, <SiteNav/> on every page
-app/page.tsx                   renders <Explorer/> (the page is static; all data is fetched on the client)
+app/page.tsx                   server component, ISR 30 min: loads the feed, renders <Explorer initialFeed renderedAt/> + events JSON-LD
 app/tracker/page.tsx           renders <Tracker/>
-app/companies/page.tsx         renders <Companies/>
+app/companies/page.tsx         server component, ISR 30 min: <Companies/> with only the program events
+app/robots.ts, app/sitemap.ts  robots.txt (blocks /api/ and /tracker) and sitemap (/, /companies)
+app/opengraph-image.tsx        1200x630 share card (next/og)
 data/company-programs.json     company/government programs (hand-researched, sources inside)
 app/api/hackathons/route.ts    GET → FeedResponse. force-dynamic, CORS *. CDN cache 1h (+1h stale) when complete, 10 min when a source failed/partial (`isDegraded`)
 lib/geo.ts                     country codes/aliases + inferring a country from free-text locations
@@ -48,6 +50,8 @@ lib/programs.ts                programs as pure functions: programMatches, progr
                                attachPrograms (tag listings, add company site as alternate), nextOpening, programViews
 lib/programs-data.ts           server-only loader for the JSON (keeps it out of client bundles)
 lib/sources/hack2skill.ts      Hack2skill adapter
+lib/page-feed.ts               loadPageFeed(): feed for ISR pages (throws on an empty feed so the last good page stays)
+lib/seo.ts                     SITE_URL (env NEXT_PUBLIC_SITE_URL, default the Vercel URL), eventsJsonLd()
 lib/tracker.ts                 tracker state as pure functions: STAGES, track/setStage/setNotes/untrack, refreshFromFeed,
                                migrateLegacy (old hh:saved/hh:applied), parseState/mergeStates (backup import), timeline
 components/useTracker.ts       localStorage "hh:tracker" + useSyncExternalStore hook (syncs across tabs)
@@ -85,6 +89,17 @@ tests/fixtures/*               saved real API responses (JSON) and an MLH HTML s
 - `finalize()` is shared by the live feed, mock feed and tests. It drops every event where `isClosed()` (`lib/status.ts`) is true: deadline, else end date, in the past.
 - Statuses are only `open` and `upcoming`. There is no "ongoing"/"Live": an event you can't join any more is removed. The client re-runs `isClosed()` every minute (`components/useNow.ts`) because the cached feed can be ~2h old.
 - `lib/status.ts` must stay client-safe. Never import `lib/aggregate.ts` from components (it pulls in cheerio and the fetchers).
+
+## Server rendering rules (don't break hydration)
+
+`/` and `/companies` render on the server (ISR, `revalidate = 1800`) and hydrate in the browser. The first client render must produce exactly the server's HTML:
+- Time: components take `renderedAt` from the page and pass it to `useNow(renderedAt)`; the real clock starts after hydration. Never call `Date.now()` / `new Date()` while rendering a client component.
+- Dates and numbers: use `shortDate`, `fullDateTime`, `monthYear`, `groupIN` from `lib/format.ts` (plain arithmetic in IST). No `toLocaleString` / `Intl` in anything that renders: ICU differs between Node and browsers.
+- Browser-only state (localStorage tracker, URL filters, the globe) starts empty/default on both sides and fills in after mount (`useSyncExternalStore` server snapshot, `useEffect`, `next/dynamic` with `ssr: false`).
+- Numbers in the server HTML don't animate (`CountUp animate={false}`).
+- Don't pass `cache: "no-store"` to fetch in `lib/util.ts`: it turns the ISR pages dynamic. Freshness comes from the feed memo and `revalidate`.
+- JSON-LD goes through `eventsJsonLd()`, which escapes `<` (titles come from third parties).
+- Check for hydration errors with headless Chrome reading the console (a dev server shows full mismatch messages); no errors on `/`, `/companies` and a filtered URL as of 2026-12-04.
 
 ## Company programs (data/company-programs.json)
 
@@ -128,9 +143,9 @@ Caching and reliability
 - ✅ **C3** Devpost is capped at 30 pages (270 events), Unstop at 12, Devfolio at 10, with no signal when the cap is hit.
 
 Frontend, SEO, performance
-- **P1** `/` is a static shell; all content loads after a client fetch. No hackathons in the HTML (SEO, slow first paint).
+- ✅ **P1** `/` is a static shell; all content loads after a client fetch. No hackathons in the HTML (SEO, slow first paint). (Now ISR with the first 40 rows in the HTML.)
 - ✅ **P2** Google Fonts loaded with `<link>` instead of `next/font`.
-- **P3** No OG image, sitemap or robots.txt.
+- ✅ **P3** No OG image, sitemap or robots.txt.
 - ✅ **P4** Countdown does not tick; `en-IN` locale is hardcoded for all dates. (Countdown ticks every minute; IST is now deliberate, see Decisions.)
 - ✅ **P5** Small: unused `<Suspense>`, dead `"__online"` branch, footer grammar, tablist, placeholder UA URL in `lib/util.ts`.
 
@@ -156,7 +171,9 @@ Phase 3, UI polish: ✅ done 2026-12-04. Dark "build night" design, three.js glo
 
 Company hackathons (2026-12-04): ✅ Step 1 Hack2skill source. ✅ Step 2 watchlist of 19 programs, `/companies`, "Coming up", perks filters, tracking before a program opens. ⏳ Step 3 daily checker (GitHub Action: fetch each program page, headless browser for JS pages, Claude API to read status/deadline/perks, commit the JSON, open an issue for broken links): waiting on the owner's OK for an Anthropic API key. ⏳ Step 4 weekly discovery of new programs: results go to a GitHub PR/issue for the owner to approve, never straight to the site.
 
-Next (not started): render the first page of results on the server (P1), OG image, sitemap and robots (P3), ESLint (T1), theme normalisation (F2), MLH deadline wording (F5), deadline reminders (asked about, not chosen yet).
+SEO (2026-12-04): ✅ `/` and `/companies` server-rendered with ISR, JSON-LD events, canonical/OG/Twitter tags, share image, robots.txt, sitemap. Not done: Google Search Console verification (needs the owner's Google account).
+
+Next (not started): ESLint (T1), theme normalisation (F2), MLH deadline wording (F5), deadline reminders (asked about, not chosen yet).
 
 ## Design rules (Phase 3)
 

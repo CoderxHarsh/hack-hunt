@@ -4,11 +4,14 @@ import { INR_PER_USD } from "./format";
 export const UA =
   "Mozilla/5.0 (compatible; HackHunt/1.0; +https://hack-hunt-nine.vercel.app/) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36";
 
+/**
+ * No `cache` option on purpose: "no-store" would force every page that reads the feed to render per request.
+ * Freshness is handled by the feed memo (lib/aggregate.ts) and the page's `revalidate`.
+ */
 export async function getJSON<T = any>(url: string, timeoutMs = 15000): Promise<T> {
   const res = await fetch(url, {
     headers: { "User-Agent": UA, Accept: "application/json" },
     signal: AbortSignal.timeout(timeoutMs),
-    cache: "no-store",
   });
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${new URL(url).host}`);
   return res.json() as Promise<T>;
@@ -18,7 +21,6 @@ export async function getText(url: string, timeoutMs = 15000): Promise<string> {
   const res = await fetch(url, {
     headers: { "User-Agent": UA, Accept: "text/html" },
     signal: AbortSignal.timeout(timeoutMs),
-    cache: "no-store",
   });
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${new URL(url).host}`);
   return res.text();
