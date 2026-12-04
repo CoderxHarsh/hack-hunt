@@ -88,9 +88,6 @@ export function parseMlhHtml(html: string, now = new Date()): Hackathon[] {
     const imgs = $(a).find("img");
     const logo = imgs.filter((_, i) => $(i).attr("alt") === title).first().attr("src");
 
-    let status: Hackathon["status"] = "upcoming";
-    if (start && end && +new Date(start) <= +now && +now <= +new Date(end)) status = "ongoing";
-
     results.push({
       id: `mlh-${title.toLowerCase().replace(/\W+/g, "-")}-${year}`,
       source: "mlh",
@@ -105,7 +102,8 @@ export function parseMlhHtml(html: string, now = new Date()): Hackathon[] {
       endDate: end,
       deadline: start,
       allDay: true,
-      status,
+      // MLH lists no registration deadline; the event start is used as the deadline and finalize() drops it once it starts.
+      status: "upcoming",
       themes: tags.filter((t) => t === "Hardware"),
       tags: tags.filter((t) => t !== "Hardware"),
     });

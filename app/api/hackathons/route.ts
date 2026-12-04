@@ -9,9 +9,10 @@ export async function GET() {
   const healthy = feed.hackathons.length > 0;
   return Response.json(feed, {
     headers: {
-      // Cache at the CDN for 1 hour, serve stale for a day while refreshing in the background.
+      // Cache at the CDN for 1 hour, and serve stale for at most 1 more hour while refreshing.
+      // The client also drops events whose deadline passed, so stale data never shows closed events.
       "Cache-Control": healthy
-        ? "public, s-maxage=3600, stale-while-revalidate=86400"
+        ? "public, s-maxage=3600, stale-while-revalidate=3600"
         : "no-store",
       "Access-Control-Allow-Origin": "*",
     },

@@ -5,7 +5,8 @@ Every open hackathon in one list: online and in person, from **Devpost, MLH, Dev
 ## Features
 
 - Big deadline countdown on each row (red when 3 days or less are left, amber when 7 days or less)
-- Filters: online / in person / hybrid, country, status (registrations open, upcoming, happening now), deadline window, theme, cash prize, solo allowed, beginner friendly, free entry, hide invite-only, platform
+- Only events you can still get into: once registration closes, the event leaves the list
+- Filters: online / in person / hybrid, country, status (registrations open, opens soon), deadline window, theme, cash prize, solo allowed, beginner friendly, free entry, hide invite-only, platform
 - Sort by deadline, start date, biggest prize (converted to approximate USD) or most registrations
 - **Saved** and **Applied** tabs (stored in your browser's localStorage, no login needed)
 - Add any deadline to Google Calendar in one click

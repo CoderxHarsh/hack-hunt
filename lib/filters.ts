@@ -1,4 +1,6 @@
 import type { Hackathon, Mode, SourceId, Status } from "./types";
+import { SOURCE_NAMES } from "./types";
+import { isClosed } from "./status";
 
 export type SortKey = "deadline" | "start" | "prize" | "popular";
 export type Tab = "all" | "saved" | "applied";
@@ -38,6 +40,11 @@ export const DEFAULT_FILTERS: Filters = {
 };
 
 const LIST_KEYS = ["modes", "statuses", "sources"] as const;
+const ALLOWED: Record<(typeof LIST_KEYS)[number], readonly string[]> = {
+  modes: ["online", "in-person", "hybrid"] satisfies Mode[],
+  statuses: ["open", "upcoming"] satisfies Status[],
+  sources: Object.keys(SOURCE_NAMES),
+};
 const BOOL_KEYS = ["cashOnly", "soloOnly", "beginner", "hideInvite", "hidePaid"] as const;
 
 export function filtersToQuery(f: Filters): string {
@@ -59,7 +66,8 @@ export function filtersFromQuery(search: string): Filters {
   f.q = p.get("q") ?? "";
   for (const k of LIST_KEYS) {
     const v = p.get(k);
-    if (v) (f as any)[k] = v.split(",").filter(Boolean);
+    // Drop unknown values (e.g. an old shared link with statuses=ongoing) instead of matching nothing.
+    if (v) (f as any)[k] = v.split(",").filter((x) => (ALLOWED[k] as readonly string[]).includes(x));
   }
   f.country = p.get("country") ?? "";
   f.theme = p.get("theme") ?? "";
@@ -90,6 +98,7 @@ export function applyFilters(
 ): Hackathon[] {
   const words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
   const out = list.filter((h) => {
+    if (isClosed(h, now)) return false;
     if (f.tab === "saved" && !marks.saved.has(h.id)) return false;
     if (f.tab === "applied" && !marks.applied.has(h.id)) return false;
     if (f.modes.length && !f.modes.includes(h.mode)) return false;

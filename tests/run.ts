@@ -7,6 +7,9 @@ import { normalizeUnstop } from "../lib/sources/unstop";
 import { normalizeHackerEarth } from "../lib/sources/hackerearth";
 import { parseMlhHtml, parseMlhDate } from "../lib/sources/mlh";
 import { finalize } from "../lib/aggregate";
+import { isClosed } from "../lib/status";
+import { countdown } from "../lib/format";
+import { DEFAULT_FILTERS, applyFilters, filtersFromQuery } from "../lib/filters";
 
 const fx = (f: string) => readFileSync(join(__dirname, "fixtures", f), "utf8");
 let passed = 0;
@@ -89,7 +92,9 @@ test("mlh html", () => {
   const [cats, tech, data] = items;
   assert.equal(cats.title, "Hack Cats");
   assert.equal(cats.startDate, "2026-12-04T00:00:00.000Z");
-  assert.equal(cats.status, "ongoing");
+  assert.equal(cats.status, "upcoming");
+  // Hack Cats started at 00:00 UTC that day, so it is no longer joinable.
+  assert.ok(!finalize(items, new Date("2026-12-04T10:00:00Z")).some((h) => h.title === "Hack Cats"));
   assert.equal(cats.country, "US");
   assert.equal(cats.image, "https://mlh.com/logo1.png");
   assert.equal(tech.startDate, "2027-01-15T00:00:00.000Z");
@@ -110,6 +115,32 @@ test("finalize drops ended, dedupes, sorts by deadline", () => {
   const old = { ...dp[0], id: "old", title: "Old one", endDate: "2026-11-01T00:00:00Z", deadline: "2026-11-01T00:00:00Z" };
   assert.ok(!finalize([old], now).length);
   for (let i = 1; i < out.length; i++) assert.ok(+new Date(out[i - 1].deadline!) <= +new Date(out[i].deadline!));
+});
+
+test("registration closed but event not over: dropped, not shown as live", () => {
+  const now = new Date("2026-12-04T10:00:00Z");
+  const [df] = JSON.parse(fx("devfolio.json")).result.map(normalizeDevfolio);
+  const closed = { ...df, deadline: "2026-12-03T18:29:00.000Z", startDate: "2026-12-10T00:00:00Z", endDate: "2026-12-12T00:00:00Z" };
+  assert.equal(finalize([closed], now).length, 0);
+  assert.ok(isClosed(closed, +now));
+  assert.equal(countdown(closed, +now).big, "Closed");
+  const open = { ...closed, deadline: "2026-12-04T12:00:00.000Z" };
+  assert.equal(finalize([open], now).length, 1);
+  assert.equal(countdown(open, +now).big, "2h");
+});
+
+test("client filter drops events that closed after the feed was cached", () => {
+  const [df] = JSON.parse(fx("devfolio.json")).result.map(normalizeDevfolio);
+  const h = { ...df, deadline: "2026-12-04T12:00:00.000Z", endDate: undefined };
+  const marks = { saved: new Set<string>(), applied: new Set<string>() };
+  assert.equal(applyFilters([h], DEFAULT_FILTERS, marks, +new Date("2026-12-04T11:00:00Z")).length, 1);
+  assert.equal(applyFilters([h], DEFAULT_FILTERS, marks, +new Date("2026-12-04T12:30:00Z")).length, 0);
+});
+
+test("old share links with removed status values still work", () => {
+  const f = filtersFromQuery("statuses=ongoing,open&modes=online,moon");
+  assert.deepEqual(f.statuses, ["open"]);
+  assert.deepEqual(f.modes, ["online"]);
 });
 
 console.log(`\n${passed} tests passed`);

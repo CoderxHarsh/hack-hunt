@@ -1,6 +1,7 @@
 import type { FeedResponse, Hackathon, SourceId, SourceReport } from "./types";
 import { SOURCE_NAMES } from "./types";
 import { titleKey } from "./util";
+import { isClosed } from "./status";
 import { fetchDevpost } from "./sources/devpost";
 import { fetchDevfolio } from "./sources/devfolio";
 import { fetchUnstop } from "./sources/unstop";
@@ -15,19 +16,9 @@ const FETCHERS: Record<SourceId, () => Promise<Hackathon[]>> = {
   hackerearth: fetchHackerEarth,
 };
 
-/** Drop finished events, refresh status and remove cross-listed duplicates. */
+/** Drop events you can no longer join, remove cross-listed duplicates, sort by deadline. */
 export function finalize(all: Hackathon[], now = new Date()): Hackathon[] {
-  const t = +now;
-  const live = all.filter((h) => {
-    const end = h.endDate ?? h.deadline;
-    return !end || +new Date(end) >= t;
-  });
-  for (const h of live) {
-    const started = h.startDate && +new Date(h.startDate) <= t;
-    const deadlinePassed = h.deadline && +new Date(h.deadline) < t;
-    if (h.status === "upcoming" && started) h.status = "ongoing";
-    if (h.status === "open" && deadlinePassed) h.status = "ongoing";
-  }
+  const live = all.filter((h) => !isClosed(h, +now));
   // Same event listed on two platforms: keep the one with more info.
   const byKey = new Map<string, Hackathon>();
   const score = (h: Hackathon) =>

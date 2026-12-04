@@ -8,7 +8,6 @@
   --cobalt-deep: #1a32b8;
   --urgent: #d62f3a;
   --soon: #b86e00;
-  --live: #1e8a6e;
   --display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
   --text: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
   --r: 10px;
@@ -111,7 +110,6 @@ select {
 .clock .unit { font-size: 12px; color: var(--muted); line-height: 1.2; }
 .clock.urgent .big { color: var(--urgent); }
 .clock.soon .big { color: var(--soon); }
-.clock.live .big { color: var(--live); font-size: 28px; }
 .clock.none .big { color: var(--rule); }
 .clock.calm .big { color: var(--ink); }
 

@@ -1,5 +1,6 @@
 export type Mode = "online" | "in-person" | "hybrid";
-export type Status = "open" | "upcoming" | "ongoing";
+/** open = taking registrations now, upcoming = registrations not open yet. Closed events are dropped. */
+export type Status = "open" | "upcoming";
 export type SourceId = "devpost" | "mlh" | "devfolio" | "unstop" | "hackerearth";
 
 export interface Hackathon {

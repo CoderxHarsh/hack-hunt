@@ -9,6 +9,7 @@ const MODE_LABEL = { online: "Online", "in-person": "In person", hybrid: "Hybrid
 
 export default function Row({
   h,
+  now,
   saved,
   applied,
   onSave,
@@ -16,6 +17,7 @@ export default function Row({
   onTheme,
 }: {
   h: Hackathon;
+  now: number;
   saved: boolean;
   applied: boolean;
   onSave: () => void;
@@ -23,7 +25,7 @@ export default function Row({
   onTheme: (t: string) => void;
 }) {
   const [imgOk, setImgOk] = useState(true);
-  const cd = countdown(h);
+  const cd = countdown(h, now);
   const dates = dateRange(h);
   const team = teamLabel(h);
   const cal = calendarUrl(h);

@@ -30,7 +30,8 @@ There is no ESLint, Prettier or CI yet. Git repo on `main` (see Decisions for co
 ```
 app/layout.tsx                 metadata, fonts, inline SVG favicon
 app/page.tsx                   renders <Explorer/> (the page is static; all data is fetched on the client)
-app/api/hackathons/route.ts    GET → FeedResponse. force-dynamic, CDN cache s-maxage=3600 + swr=86400, CORS *
+app/api/hackathons/route.ts    GET → FeedResponse. force-dynamic, CDN cache s-maxage=3600 + swr=3600, CORS *
+lib/status.ts                  closesAt()/isClosed(), shared by server and client
 lib/types.ts                   Hackathon, FeedResponse, SourceReport, SOURCE_NAMES
 lib/sources/<name>.ts          one adapter per platform: fetchX() + a pure normalizeX()/parseX() that tests call
 lib/aggregate.ts               FETCHERS map, finalize() (drop ended, recompute status, dedupe, sort), in-memory memo (1h)
@@ -54,10 +55,12 @@ tests/fixtures/*               saved real API responses (JSON) and an MLH HTML s
 | Devfolio | `reg_ends_at` (fallback `starts_at`) | always `open` (API filter) | private + non-HACKATHON types dropped |
 | Unstop | `end_regn_dt` (fallback `end_date`) | `regn_open` | prizes summed per currency, INR shown as ₹ |
 | HackerEarth | event end | `ONGOING` → open | usually only 1–2 hackathons |
-| MLH | event **start** date (no registration deadline exists) | from dates | HTML scrape, year from season heading. Countries are 2-letter codes |
+| MLH | event **start** date (no registration deadline exists) | always `upcoming` | HTML scrape, year from season heading. Countries are 2-letter codes |
 
 - `prizeUSD` is only for sorting and the "cash prize" filter. The FX table in `lib/util.ts` is hardcoded; unknown currencies fall back to rate 1.
-- `finalize()` is shared by the live feed, mock feed and tests. It mutates `status` on the objects passed in.
+- `finalize()` is shared by the live feed, mock feed and tests. It drops every event where `isClosed()` (`lib/status.ts`) is true: deadline, else end date, in the past.
+- Statuses are only `open` and `upcoming`. There is no "ongoing"/"Live": an event you can't join any more is removed. The client re-runs `isClosed()` every minute (`useNow` in `Explorer.tsx`) because the cached feed can be ~2h old.
+- `lib/status.ts` must stay client-safe. Never import `lib/aggregate.ts` from components (it pulls in cheerio and the fetchers).
 
 ## Adding or fixing a source
 
@@ -71,9 +74,9 @@ tests/fixtures/*               saved real API responses (JSON) and an MLH HTML s
 Verified against live data that day (385 events: Devpost 159, Unstop 182, MLH 22, Devfolio 21, HackerEarth 1). IDs are used in the plan; mark them done here when fixed.
 
 Wrong data shown to users
-- **B1** `finalize()` flips an `open` event whose deadline has passed to `ongoing`, and the UI shows it as "Happening now". A registration-closed event that has not started gets listed as live.
-- **B2** `countdown()` shows "Live / happening now" whenever the deadline is in the past (`lib/format.ts`), for every source.
-- **B3** The feed can be up to ~25h old (CDN `s-maxage=3600` + `stale-while-revalidate=86400`, plus the 1h memo), and the client never re-checks deadlines, so expired events stay visible.
+- ✅ **B1** `finalize()` flips an `open` event whose deadline has passed to `ongoing`, and the UI shows it as "Happening now". A registration-closed event that has not started gets listed as live.
+- ✅ **B2** `countdown()` shows "Live / happening now" whenever the deadline is in the past (`lib/format.ts`), for every source.
+- ✅ **B3** The feed can be up to ~25h old (CDN `s-maxage=3600` + `stale-while-revalidate=86400`, plus the 1h memo), and the client never re-checks deadlines, so expired events stay visible.
 - **B4** Dedupe uses only the normalised title. Live data merged different events with the same name ("Hack 2027" Saveetha on Jan 20 vs Devfolio on Feb 18; "Hacksprint 3.0" Dec 28 vs Feb 5). The losing listing and its apply link disappear.
 - **B5** Devpost never sets `country` (64 in-person/hybrid events, 0 with a country), so the country filter hides every Devpost offline event.
 - **B6** Devpost deadlines are forced to 23:59 UTC. The real deadline can be hours off, which also affects the countdown and the calendar link.
@@ -101,6 +104,22 @@ Frontend, SEO, performance
 Tooling
 - **T1** No ESLint/Prettier, no CI. (Git repo initialised 2026-12-04.)
 - **T2** Tests cover adapters and `finalize` only; nothing for `filters.ts` or `format.ts`.
+
+## Roadmap
+
+One commit per step. Run `npm test`, `npx tsc --noEmit` and `npm run build` before each commit.
+
+Phase 1, data bugs (in progress first):
+1. Closed events out (B1, B2, B3): `finalize()` drops events whose registration deadline has passed. Remove the `ongoing` status and the "Happening now" chip. The client re-checks expiry on every render and when the tab regains focus. `countdown()` never says "Live". CDN `stale-while-revalidate` goes down from 24h to 1h.
+2. Merge cross-listed events (B4, F6): match on title **and** dates within ±7 days. Merged row gets `alternates: {source, url}[]` and an "Apply on …" picker. Saved/Applied marks also match alternate ids, so they survive a source switch.
+3. Unknown ≠ no (F1, B5, B6): `soloAllowed / beginner / freeEntry` become `true | false | undefined`. Filters keep unknown events with a "check on event page" note. Devpost country is inferred from the location text (Indian cities/states plus country names); otherwise unknown with a note. Devpost deadline gets refined from `time_left_to_submission` ("about 9 hours left") and is marked approximate.
+4. India defaults and prizes (F3, F4): dates in `Asia/Kolkata`, prizes shown in ₹ (original currency in a tooltip), Devpost prize parser reads only the first amount, unknown currency means no USD value (not rate 1), more country aliases.
+5. Reliability (C1, C2, C3): sources report `partial` when a page fails or the page cap is hit. Partial feeds are cached for 10 minutes, not an hour. The footer says which source is incomplete.
+6. Tests for all of the above, plus `filters.ts` and `format.ts` (T2).
+
+Phase 2, application tracker: details pending (see Decisions).
+
+Phase 3: render the first page of results on the server (P1), `next/font` (P2), OG image, sitemap and robots (P3), small cleanups (P4, P5), ESLint (T1).
 
 ## Decisions
 

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FeedResponse, Hackathon, Mode, SourceId, Status } from "@/lib/types";
 import { SOURCE_NAMES } from "@/lib/types";
+import { isClosed } from "@/lib/status";
 import {
   DEFAULT_FILTERS,
   applyFilters,
@@ -22,8 +23,7 @@ const MODES: { id: Mode; label: string }[] = [
 ];
 const STATUSES: { id: Status; label: string }[] = [
   { id: "open", label: "Registrations open" },
-  { id: "upcoming", label: "Upcoming" },
-  { id: "ongoing", label: "Happening now" },
+  { id: "upcoming", label: "Opens soon" },
 ];
 const SORTS: { id: SortKey; label: string }[] = [
   { id: "deadline", label: "Deadline, soonest first" },
@@ -59,6 +59,22 @@ function useStoredSet(key: string) {
     [key],
   );
   return [set, toggle] as const;
+}
+
+/** Current time, refreshed every minute and when the tab comes back, so countdowns tick and closed events drop out. */
+function useNow(intervalMs = 60_000) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    const id = setInterval(tick, intervalMs);
+    const onVisible = () => document.visibilityState === "visible" && tick();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [intervalMs]);
+  return now;
 }
 
 function toggleIn<T>(list: T[], v: T): T[] {
@@ -98,8 +114,10 @@ export default function Explorer() {
 
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setF((prev) => ({ ...prev, [k]: v }));
 
-  const all = feed?.hackathons ?? [];
-  const results = useMemo(() => applyFilters(all, f, { saved, applied }), [all, f, saved, applied]);
+  const now = useNow();
+  // The feed can be up to ~2h old (CDN cache), so drop anything that closed since it was built.
+  const all = useMemo(() => (feed?.hackathons ?? []).filter((h) => !isClosed(h, now)), [feed, now]);
+  const results = useMemo(() => applyFilters(all, f, { saved, applied }, now), [all, f, saved, applied, now]);
 
   const countries = useMemo(() => {
     const m = new Map<string, number>();
@@ -364,6 +382,7 @@ export default function Explorer() {
               <Row
                 key={h.id}
                 h={h}
+                now={now}
                 saved={saved.has(h.id)}
                 applied={applied.has(h.id)}
                 onSave={() => toggleSaved(h.id)}

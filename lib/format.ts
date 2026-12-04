@@ -5,15 +5,15 @@ const DAY = 86400000;
 export interface Countdown {
   big: string;
   unit: string;
-  tone: "urgent" | "soon" | "calm" | "live" | "none";
+  tone: "urgent" | "soon" | "calm" | "none";
 }
 
 export function countdown(h: Hackathon, now = Date.now()): Countdown {
-  if (h.status === "ongoing" && h.source === "mlh") return { big: "Live", unit: "happening now", tone: "live" };
   if (!h.deadline) return { big: "—", unit: "no deadline listed", tone: "none" };
   const ms = +new Date(h.deadline) - now;
-  const label = h.source === "mlh" ? "until it starts" : h.status === "ongoing" ? "until it ends" : "to apply";
-  if (ms < 0) return { big: "Live", unit: "happening now", tone: "live" };
+  // Closed events are filtered out before render; this only covers the minute between checks.
+  if (ms <= 0) return { big: "Closed", unit: "registration closed", tone: "none" };
+  const label = h.source === "mlh" ? "until it starts" : "to apply";
   if (ms < DAY) {
     const hrs = Math.max(1, Math.round(ms / 3600000));
     return { big: `${hrs}h`, unit: label, tone: "urgent" };
