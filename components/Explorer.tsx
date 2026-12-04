@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FeedResponse, Hackathon, Mode, SourceId, Status } from "@/lib/types";
-import { SOURCE_NAMES } from "@/lib/types";
+import { SOURCE_NAMES, hasMark, idsOf, sourcesOf } from "@/lib/types";
 import { isClosed } from "@/lib/status";
 import {
   DEFAULT_FILTERS,
@@ -46,11 +46,13 @@ function useStoredSet(key: string) {
       if (raw) setSet(new Set(JSON.parse(raw)));
     } catch {}
   }, [key]);
+  /** ids = every id of one event (main + alternates). Marked under any of them → unmark all; else mark the main id. */
   const toggle = useCallback(
-    (id: string) =>
+    (ids: string[]) =>
       setSet((prev) => {
         const next = new Set(prev);
-        next.has(id) ? next.delete(id) : next.add(id);
+        if (ids.some((id) => next.has(id))) ids.forEach((id) => next.delete(id));
+        else next.add(ids[0]);
         try {
           localStorage.setItem(key, JSON.stringify([...next]));
         } catch {}
@@ -135,6 +137,8 @@ export default function Explorer() {
   }, [all]);
 
   const openCount = all.filter((h) => h.status === "open").length;
+  const savedCount = all.filter((h) => hasMark(saved, h)).length;
+  const appliedCount = all.filter((h) => hasMark(applied, h)).length;
   const activeCount =
     f.modes.length + f.statuses.length + f.sources.length + (f.country ? 1 : 0) + (f.theme ? 1 : 0) +
     (f.within ? 1 : 0) + (f.cashOnly ? 1 : 0) + (f.soloOnly ? 1 : 0) + (f.beginner ? 1 : 0) + (f.hidePaid ? 1 : 0);
@@ -281,7 +285,7 @@ export default function Explorer() {
             <legend>Platform</legend>
             <div className="chips">
               {(Object.keys(SOURCE_NAMES) as SourceId[]).map((s) => {
-                const n = all.filter((h) => h.source === s).length;
+                const n = all.filter((h) => sourcesOf(h).includes(s)).length;
                 return (
                   <button
                     key={s}
@@ -303,8 +307,8 @@ export default function Explorer() {
               {(
                 [
                   ["all", "All"],
-                  ["saved", `Saved ${saved.size || ""}`],
-                  ["applied", `Applied ${applied.size || ""}`],
+                  ["saved", `Saved ${savedCount || ""}`],
+                  ["applied", `Applied ${appliedCount || ""}`],
                 ] as const
               ).map(([id, label]) => (
                 <button
@@ -383,10 +387,10 @@ export default function Explorer() {
                 key={h.id}
                 h={h}
                 now={now}
-                saved={saved.has(h.id)}
-                applied={applied.has(h.id)}
-                onSave={() => toggleSaved(h.id)}
-                onApplied={() => toggleApplied(h.id)}
+                saved={hasMark(saved, h)}
+                applied={hasMark(applied, h)}
+                onSave={() => toggleSaved(idsOf(h))}
+                onApplied={() => toggleApplied(idsOf(h))}
                 onTheme={(t) => set("theme", t)}
               />
             ))}

@@ -1,5 +1,5 @@
 import type { FeedResponse, Hackathon, SourceId, SourceReport } from "./types";
-import { SOURCE_NAMES } from "./types";
+import { SOURCE_NAMES, sourcesOf } from "./types";
 import { titleKey } from "./util";
 import { isClosed } from "./status";
 import { fetchDevpost } from "./sources/devpost";
@@ -19,19 +19,79 @@ const FETCHERS: Record<SourceId, () => Promise<Hackathon[]>> = {
 /** Drop events you can no longer join, remove cross-listed duplicates, sort by deadline. */
 export function finalize(all: Hackathon[], now = new Date()): Hackathon[] {
   const live = all.filter((h) => !isClosed(h, +now));
-  // Same event listed on two platforms: keep the one with more info.
-  const byKey = new Map<string, Hackathon>();
-  const score = (h: Hackathon) =>
-    (h.prizeUSD ? 2 : 0) + (h.startDate ? 1 : 0) + (h.image ? 1 : 0) + (h.participants ? 1 : 0);
-  for (const h of live) {
-    const k = titleKey(h.title);
-    const prev = byKey.get(k);
-    if (!prev || score(h) > score(prev)) byKey.set(k, h);
-  }
-  return [...byKey.values()].sort((a, b) => {
+  return mergeDuplicates(live).sort((a, b) => {
     const da = a.deadline ? +new Date(a.deadline) : Infinity;
     const db = b.deadline ? +new Date(b.deadline) : Infinity;
     return da - db;
+  });
+}
+
+const DAY = 86400000;
+/** Two listings are the same event if any of their dates are this close. */
+const SAME_EVENT_WINDOW = 10 * DAY;
+
+/** "HoyaHacks 2027" and "HoyaHacks" are the same name. */
+export function eventKey(title: string): string {
+  return titleKey(title).replace(/20\d\d$/, "") || titleKey(title);
+}
+
+function datesOf(h: Hackathon): number[] {
+  return [h.startDate, h.endDate, h.deadline].filter(Boolean).map((s) => +new Date(s!)).filter((t) => !isNaN(t));
+}
+
+export function sameEvent(a: Hackathon, b: Hackathon): boolean {
+  if (a.source === b.source) return false;
+  if (eventKey(a.title) !== eventKey(b.title)) return false;
+  const da = datesOf(a), db = datesOf(b);
+  return da.some((x) => db.some((y) => Math.abs(x - y) <= SAME_EVENT_WINDOW));
+}
+
+/** Which listing becomes the main row: the one with the most real info. MLH's deadline is only the start date. */
+function score(h: Hackathon): number {
+  return (
+    (h.source === "mlh" ? 0 : 2) +
+    (h.prizeUSD ? 2 : 0) +
+    (h.startDate ? 1 : 0) +
+    (h.image ? 1 : 0) +
+    (h.participants ? 1 : 0) +
+    (h.teamMin !== undefined ? 1 : 0)
+  );
+}
+
+/**
+ * Same event listed on several platforms becomes one row. The richest listing is the main one,
+ * its gaps are filled from the others, and the others are kept as `alternates` so the user can pick where to apply.
+ */
+export function mergeDuplicates(list: Hackathon[]): Hackathon[] {
+  const groups: Hackathon[][] = [];
+  const byKey = new Map<string, Hackathon[][]>();
+  for (const h of list) {
+    const k = eventKey(h.title);
+    const candidates = byKey.get(k) ?? [];
+    const group = candidates.find((g) => g.every((x) => sameEvent(x, h)));
+    if (group) group.push(h);
+    else {
+      const g = [h];
+      groups.push(g);
+      byKey.set(k, [...candidates, g]);
+    }
+  }
+  return groups.map((g) => {
+    if (g.length === 1) return g[0];
+    const [main, ...others] = [...g].sort((a, b) => score(b) - score(a));
+    const merged: Hackathon = { ...main };
+    const fill = <K extends keyof Hackathon>(k: K) => {
+      if (merged[k] !== undefined) return;
+      const from = others.find((o) => o[k] !== undefined);
+      if (from) merged[k] = from[k];
+    };
+    (["organizer", "tagline", "image", "startDate", "endDate", "country", "prizeText", "prizeUSD",
+      "teamMin", "teamMax", "participants"] as const).forEach(fill);
+    if (merged.mode !== "online" && !merged.location) merged.location = others.find((o) => o.location)?.location;
+    merged.themes = [...new Set(g.flatMap((h) => h.themes))];
+    merged.tags = [...new Set(g.flatMap((h) => h.tags))];
+    merged.alternates = others.map((o) => ({ id: o.id, source: o.source, url: o.url }));
+    return merged;
   });
 }
 
@@ -50,7 +110,7 @@ export async function buildFeed(): Promise<FeedResponse> {
     }
   });
   const hackathons = finalize(all);
-  for (const s of sources) s.count = hackathons.filter((h) => h.source === s.id).length;
+  for (const s of sources) s.count = hackathons.filter((h) => sourcesOf(h).includes(s.id)).length;
   return { updatedAt: new Date().toISOString(), hackathons, sources };
 }
 

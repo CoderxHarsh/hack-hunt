@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FeedResponse } from "./types";
+import { SOURCE_NAMES, sourcesOf } from "./types";
 import { finalize } from "./aggregate";
 import { normalizeDevpost } from "./sources/devpost";
 import { normalizeDevfolio } from "./sources/devfolio";
@@ -23,7 +24,7 @@ export function mockFeed(): FeedResponse {
     updatedAt: new Date().toISOString(),
     hackathons,
     sources: (["devpost", "mlh", "devfolio", "unstop", "hackerearth"] as const).map((id) => ({
-      id, name: id, ok: true, count: hackathons.filter((h) => h.source === id).length,
+      id, name: SOURCE_NAMES[id], ok: true, count: hackathons.filter((h) => sourcesOf(h).includes(id)).length,
     })),
   };
 }

@@ -1,5 +1,5 @@
 import type { Hackathon, Mode, SourceId, Status } from "./types";
-import { SOURCE_NAMES } from "./types";
+import { SOURCE_NAMES, hasMark, sourcesOf } from "./types";
 import { isClosed } from "./status";
 
 export type SortKey = "deadline" | "start" | "prize" | "popular";
@@ -99,11 +99,11 @@ export function applyFilters(
   const words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
   const out = list.filter((h) => {
     if (isClosed(h, now)) return false;
-    if (f.tab === "saved" && !marks.saved.has(h.id)) return false;
-    if (f.tab === "applied" && !marks.applied.has(h.id)) return false;
+    if (f.tab === "saved" && !hasMark(marks.saved, h)) return false;
+    if (f.tab === "applied" && !hasMark(marks.applied, h)) return false;
     if (f.modes.length && !f.modes.includes(h.mode)) return false;
     if (f.statuses.length && !f.statuses.includes(h.status)) return false;
-    if (f.sources.length && !f.sources.includes(h.source)) return false;
+    if (f.sources.length && !sourcesOf(h).some((s) => f.sources.includes(s))) return false;
     if (f.country) {
       if (f.country === "__online") {
         if (h.mode !== "online") return false;

@@ -58,6 +58,7 @@ tests/fixtures/*               saved real API responses (JSON) and an MLH HTML s
 | MLH | event **start** date (no registration deadline exists) | always `upcoming` | HTML scrape, year from season heading. Countries are 2-letter codes |
 
 - `prizeUSD` is only for sorting and the "cash prize" filter. The FX table in `lib/util.ts` is hardcoded; unknown currencies fall back to rate 1.
+- Cross-listed events: `mergeDuplicates()` (`lib/aggregate.ts`) groups listings whose `eventKey()` (title without a trailing year) matches **and** any of their dates are within 10 days. The richest listing (not MLH if possible) is the main row, its empty fields are filled from the others, and the others go in `alternates`. Always use `sourcesOf(h)` / `idsOf(h)` / `hasMark()` (`lib/types.ts`) rather than `h.source` / `h.id` when filtering by platform or checking marks.
 - `finalize()` is shared by the live feed, mock feed and tests. It drops every event where `isClosed()` (`lib/status.ts`) is true: deadline, else end date, in the past.
 - Statuses are only `open` and `upcoming`. There is no "ongoing"/"Live": an event you can't join any more is removed. The client re-runs `isClosed()` every minute (`useNow` in `Explorer.tsx`) because the cached feed can be ~2h old.
 - `lib/status.ts` must stay client-safe. Never import `lib/aggregate.ts` from components (it pulls in cheerio and the fetchers).
@@ -77,7 +78,7 @@ Wrong data shown to users
 - ✅ **B1** `finalize()` flips an `open` event whose deadline has passed to `ongoing`, and the UI shows it as "Happening now". A registration-closed event that has not started gets listed as live.
 - ✅ **B2** `countdown()` shows "Live / happening now" whenever the deadline is in the past (`lib/format.ts`), for every source.
 - ✅ **B3** The feed can be up to ~25h old (CDN `s-maxage=3600` + `stale-while-revalidate=86400`, plus the 1h memo), and the client never re-checks deadlines, so expired events stay visible.
-- **B4** Dedupe uses only the normalised title. Live data merged different events with the same name ("Hack 2027" Saveetha on Jan 20 vs Devfolio on Feb 18; "Hacksprint 3.0" Dec 28 vs Feb 5). The losing listing and its apply link disappear.
+- ✅ **B4** Dedupe used only the normalised title, so a same-named event in another season could merge, "HoyaHacks 2027" vs "HoyaHacks" did not, and the losing listing's apply link was lost. (Re-checked: the 8 merges seen on 2026-12-04 were all the same event; platforms just report different dates.)
 - **B5** Devpost never sets `country` (64 in-person/hybrid events, 0 with a country), so the country filter hides every Devpost offline event.
 - **B6** Devpost deadlines are forced to 23:59 UTC. The real deadline can be hours off, which also affects the countdown and the calendar link.
 
@@ -87,7 +88,7 @@ Filters and data quality
 - **F3** Countries mix full names and codes; aliases cover only ~20 codes.
 - **F4** `toUSD()` uses rate 1 for unknown currencies; Devpost prize parsing strips all non-digits, so text with two numbers becomes one big number.
 - **F5** MLH `deadline` is the start date, so sorting by deadline mixes registration deadlines with start dates.
-- **F6** Saved/Applied items vanish once the event ends or if the dedupe winner switches source (id changes).
+- **F6** Saved/Applied items vanish once the event ends (to fix in the Phase 2 tracker). ✅ Fixed: marks no longer get lost when the main listing switches source.
 
 Caching and reliability
 - **C1** A partial failure (one source down) is cached as long as a full success (1h memo, 1h CDN + 24h stale).

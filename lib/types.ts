@@ -31,6 +31,14 @@ export interface Hackathon {
   teamMax?: number;
   participants?: number;
   inviteOnly?: boolean;
+  /** Same event listed on other platforms (filled by finalize when it merges duplicates). */
+  alternates?: Alternate[];
+}
+
+export interface Alternate {
+  id: string;
+  source: SourceId;
+  url: string;
 }
 
 export interface SourceReport {
@@ -45,6 +53,20 @@ export interface FeedResponse {
   updatedAt: string;
   hackathons: Hackathon[];
   sources: SourceReport[];
+}
+
+/** Every platform this event is listed on (main listing first). */
+export function sourcesOf(h: Hackathon): SourceId[] {
+  return [h.source, ...(h.alternates ?? []).map((a) => a.source)];
+}
+
+/** Every id this event is known by. Saved/Applied marks can sit on any of them (the main listing can change between refreshes). */
+export function idsOf(h: Hackathon): string[] {
+  return [h.id, ...(h.alternates ?? []).map((a) => a.id)];
+}
+
+export function hasMark(set: Set<string>, h: Hackathon): boolean {
+  return idsOf(h).some((id) => set.has(id));
 }
 
 export const SOURCE_NAMES: Record<SourceId, string> = {

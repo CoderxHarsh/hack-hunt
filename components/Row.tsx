@@ -1,11 +1,17 @@
 "use client";
 
-import { useState } from "react";
-import type { Hackathon } from "@/lib/types";
-import { SOURCE_NAMES } from "@/lib/types";
+import { Fragment, useState } from "react";
+import type { Hackathon, SourceId } from "@/lib/types";
+import { SOURCE_NAMES, sourcesOf } from "@/lib/types";
 import { calendarUrl, compact, countdown, dateRange, teamLabel } from "@/lib/format";
 
 const MODE_LABEL = { online: "Online", "in-person": "In person", hybrid: "Hybrid" } as const;
+
+/** MLH links go to the event's own site, not an MLH form. With several platforms, name the one this button opens. */
+function applyLabel(source: SourceId, several: boolean): string {
+  if (source === "mlh") return "Visit site";
+  return several ? `Apply on ${SOURCE_NAMES[source]}` : "Apply";
+}
 
 export default function Row({
   h,
@@ -30,6 +36,7 @@ export default function Row({
   const team = teamLabel(h);
   const cal = calendarUrl(h);
   const visibleTags = h.tags.filter((t) => t !== "Solo allowed").slice(0, 3);
+  const alts = h.alternates ?? [];
 
   return (
     <li className={`row ${applied ? "is-applied" : ""}`}>
@@ -54,7 +61,11 @@ export default function Row({
         </h3>
         <p className="by">
           {h.organizer ?? h.tagline ?? ""}
-          <span className={`src src-${h.source}`}>{SOURCE_NAMES[h.source]}</span>
+          {sourcesOf(h).map((s) => (
+            <span key={s} className={`src src-${s}`}>
+              {SOURCE_NAMES[s]}
+            </span>
+          ))}
         </p>
         <ul className="facts">
           <li className={`mode mode-${h.mode}`}>
@@ -85,8 +96,21 @@ export default function Row({
 
       <div className="actions">
         <a className="apply" href={h.url} target="_blank" rel="noopener noreferrer">
-          {h.source === "mlh" ? "Visit site" : "Apply"}
+          {applyLabel(h.source, alts.length > 0)}
         </a>
+        {alts.length > 0 && (
+          <p className="also">
+            or apply on{" "}
+            {alts.map((a, i) => (
+              <Fragment key={a.id}>
+                {i > 0 && ", "}
+                <a href={a.url} target="_blank" rel="noopener noreferrer">
+                  {a.source === "mlh" ? "event site" : SOURCE_NAMES[a.source]}
+                </a>
+              </Fragment>
+            ))}
+          </p>
+        )}
         <div className="mini">
           <button onClick={onSave} aria-pressed={saved} title={saved ? "Remove from saved" : "Save for later"}>
             <svg viewBox="0 0 24 24" aria-hidden>

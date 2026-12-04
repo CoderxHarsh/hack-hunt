@@ -6,7 +6,8 @@ import { normalizeDevfolio } from "../lib/sources/devfolio";
 import { normalizeUnstop } from "../lib/sources/unstop";
 import { normalizeHackerEarth } from "../lib/sources/hackerearth";
 import { parseMlhHtml, parseMlhDate } from "../lib/sources/mlh";
-import { finalize } from "../lib/aggregate";
+import { eventKey, finalize } from "../lib/aggregate";
+import { hasMark, idsOf, sourcesOf } from "../lib/types";
 import { isClosed } from "../lib/status";
 import { countdown } from "../lib/format";
 import { DEFAULT_FILTERS, applyFilters, filtersFromQuery } from "../lib/filters";
@@ -115,6 +116,41 @@ test("finalize drops ended, dedupes, sorts by deadline", () => {
   const old = { ...dp[0], id: "old", title: "Old one", endDate: "2026-11-01T00:00:00Z", deadline: "2026-11-01T00:00:00Z" };
   assert.ok(!finalize([old], now).length);
   for (let i = 1; i < out.length; i++) assert.ok(+new Date(out[i - 1].deadline!) <= +new Date(out[i].deadline!));
+});
+
+test("cross-listed event becomes one row with apply options", () => {
+  const now = new Date("2026-12-04T10:00:00Z");
+  const dp = JSON.parse(fx("devpost.json")).hackathons.map(normalizeDevpost);
+  const base = dp[1];
+  const onUnstop = { ...base, id: "unstop-1", source: "unstop" as const, url: "https://unstop.com/x", prizeUSD: undefined, image: undefined, teamMin: 1, teamMax: 4, themes: ["Web3"] };
+  const out = finalize([base, onUnstop], now);
+  assert.equal(out.length, 1);
+  const [m] = out;
+  assert.equal(m.source, "devpost"); // has the prize, so it is the main listing
+  assert.deepEqual(m.alternates, [{ id: "unstop-1", source: "unstop", url: "https://unstop.com/x" }]);
+  assert.equal(m.teamMax, 4); // gap filled from the other listing
+  assert.ok(m.themes.includes("Web3"));
+  assert.deepEqual(sourcesOf(m), ["devpost", "unstop"]);
+  // A mark saved on either listing's id still shows, so marks survive the main listing switching.
+  assert.ok(hasMark(new Set(["unstop-1"]), m));
+  assert.deepEqual(idsOf(m), [base.id, "unstop-1"]);
+  // Platform filter matches alternates too.
+  const marks = { saved: new Set<string>(), applied: new Set<string>() };
+  assert.equal(applyFilters(out, { ...DEFAULT_FILTERS, sources: ["unstop"] }, marks, +now).length, 1);
+});
+
+test("same name, far-apart dates: kept as two events", () => {
+  const now = new Date("2026-12-04T10:00:00Z");
+  const [df] = JSON.parse(fx("devfolio.json")).result.map(normalizeDevfolio);
+  const a = { ...df, title: "Hack 2027", startDate: "2027-01-10T00:00:00Z", endDate: "2027-01-11T00:00:00Z", deadline: "2027-01-05T00:00:00Z" };
+  const b = { ...a, id: "unstop-9", source: "unstop" as const, startDate: undefined, endDate: "2027-06-20T00:00:00Z", deadline: "2027-06-01T00:00:00Z" };
+  assert.equal(finalize([a, b], now).length, 2);
+});
+
+test("year suffix and case do not stop a match", () => {
+  assert.equal(eventKey("HoyaHacks 2027"), eventKey("hoyahacks"));
+  assert.equal(eventKey("GOA BUILDATHON 27"), eventKey("Goa Buildathon 27"));
+  assert.equal(eventKey("2027"), "2027");
 });
 
 test("registration closed but event not over: dropped, not shown as live", () => {
