@@ -171,7 +171,7 @@ Phase 3, UI polish: ✅ done 2026-12-04. Dark "build night" design, three.js glo
 
 Company hackathons (2026-12-04): ✅ Step 1 Hack2skill source. ✅ Step 2 watchlist of 19 programs, `/companies`, "Coming up", perks filters, tracking before a program opens. ⏳ Step 3 daily checker (GitHub Action: fetch each program page, headless browser for JS pages, Claude API to read status/deadline/perks, commit the JSON, open an issue for broken links): waiting on the owner's OK for an Anthropic API key. ⏳ Step 4 weekly discovery of new programs: results go to a GitHub PR/issue for the owner to approve, never straight to the site.
 
-SEO (2026-12-04): ✅ `/` and `/companies` server-rendered with ISR, JSON-LD events, canonical/OG/Twitter tags, share image, robots.txt, sitemap. Not done: Google Search Console verification (needs the owner's Google account).
+SEO (2026-12-04): ✅ `/` and `/companies` server-rendered with ISR, JSON-LD events, canonical/OG/Twitter tags, share image, robots.txt, sitemap. ✅ Google Search Console verified (2026-12-04, URL-prefix property, HTML-file method) and sitemap submitted. Keep `public/google0804fe33fed3d3de.html`: deleting it removes the verification. If the site moves to its own domain, set `NEXT_PUBLIC_SITE_URL` and add the new domain as a new property.
 
 Next (not started): ESLint (T1), theme normalisation (F2), MLH deadline wording (F5), deadline reminders (asked about, not chosen yet).
 
