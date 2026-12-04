@@ -66,6 +66,63 @@ function landMask(): ((lon: number, lat: number) => boolean) | null {
   }
 }
 
+/**
+ * The still picture shown when WebGL is missing or a shader is rejected: the same dotted globe, India in front,
+ * drawn once on a 2D canvas with the event points on it.
+ */
+function drawStill(canvas: HTMLCanvasElement, points: GlobePoint[]) {
+  const box = canvas.parentElement!;
+  const w = box.clientWidth, h = box.clientHeight;
+  if (!w || !h) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  const x = canvas.getContext("2d");
+  if (!x) return;
+  x.scale(dpr, dpr);
+  const R = Math.min(w, h) * 0.4, cx = w / 2, cy = h / 2;
+  const lon0 = 78 * DEG, lat0 = 20 * DEG;
+  // Orthographic projection centred on lon0/lat0; returns null for the far side.
+  const proj = (lon: number, lat: number): [number, number, number] | null => {
+    const l = lon * DEG - lon0, p = lat * DEG;
+    const cosc = Math.sin(lat0) * Math.sin(p) + Math.cos(lat0) * Math.cos(p) * Math.cos(l);
+    if (cosc < 0) return null;
+    return [cx + R * Math.cos(p) * Math.sin(l), cy - R * (Math.cos(lat0) * Math.sin(p) - Math.sin(lat0) * Math.cos(p) * Math.cos(l)), cosc];
+  };
+  const g = x.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.1, cx, cy, R * 1.08);
+  g.addColorStop(0, "rgba(218,250,156,0.10)");
+  g.addColorStop(0.85, "rgba(218,250,156,0.02)");
+  g.addColorStop(1, "rgba(218,250,156,0.18)");
+  x.fillStyle = g;
+  x.beginPath();
+  x.arc(cx, cy, R * 1.04, 0, Math.PI * 2);
+  x.fill();
+  const mask = landMask();
+  const N = 9000, golden = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < N; i++) {
+    const y = 1 - (i / (N - 1)) * 2, rr = Math.sqrt(1 - y * y), th = golden * i;
+    const lat = Math.asin(y) / DEG, lon = Math.atan2(Math.cos(th) * rr, Math.sin(th) * rr) / DEG;
+    if (mask ? !mask(lon, lat) : i % 3) continue;
+    const q = proj(lon, lat);
+    if (!q) continue;
+    x.fillStyle = `rgba(255,255,255,${(0.12 + 0.5 * q[2]).toFixed(3)})`;
+    x.beginPath();
+    x.arc(q[0], q[1], 0.6 + 0.6 * q[2], 0, Math.PI * 2);
+    x.fill();
+  }
+  for (const pt of points) {
+    const q = proj(pt.lon, pt.lat);
+    if (!q) continue;
+    x.fillStyle = pt.urgent ? "#ff7a59" : "#dafa9c";
+    x.shadowColor = x.fillStyle;
+    x.shadowBlur = 8;
+    x.beginPath();
+    x.arc(q[0], q[1], 2.6, 0, Math.PI * 2);
+    x.fill();
+  }
+  x.shadowBlur = 0;
+}
+
 const DOT_VERT = /* glsl */ `
   uniform float uSize;
   uniform float uScale;
@@ -164,6 +221,8 @@ async function mount(host: HTMLElement, onFail: () => void): Promise<Api | null>
     onFail();
     return null;
   }
+  // A GPU that rejects a shader (strict GLSL ES drivers) must fall back to the CSS still, not an empty box.
+  renderer.debug.onShaderError = () => onFail();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setClearColor(0x000000, 0);
   const canvas = renderer.domElement;
@@ -428,6 +487,7 @@ async function mount(host: HTMLElement, onFail: () => void): Promise<Api | null>
 
 export default function Globe({ points, online }: Props) {
   const host = useRef<HTMLDivElement>(null);
+  const still = useRef<HTMLCanvasElement>(null);
   const api = useRef<Api | null>(null);
   const latest = useRef({ points, online });
   const [failed, setFailed] = useState(false);
@@ -437,13 +497,18 @@ export default function Globe({ points, online }: Props) {
   useEffect(() => {
     setReduced(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     let cancelled = false;
-    mount(host.current!, () => setFailed(true))
+    let broke = false; // set when WebGL fails, even before mount() has resolved
+    const fail = () => {
+      broke = true;
+      setFailed(true);
+    };
+    mount(host.current!, fail)
       .then((a) => {
-        if (cancelled) return a?.dispose();
+        if (cancelled || broke) return a?.dispose();
         api.current = a;
         a?.setData(latest.current.points, latest.current.online);
       })
-      .catch(() => setFailed(true));
+      .catch(fail);
     return () => {
       cancelled = true;
       api.current?.dispose();
@@ -458,9 +523,19 @@ export default function Globe({ points, online }: Props) {
 
   useEffect(() => api.current?.setPaused(paused), [paused]);
 
+  // WebGL failed: tear the canvas down and draw the still picture instead (and again when the data changes).
+  useEffect(() => {
+    if (!failed) return;
+    api.current?.dispose();
+    api.current = null;
+    if (still.current) drawStill(still.current, points);
+  }, [failed, points]);
+
   return (
     <div className={`globe ${failed ? "globe--still" : ""}`}>
-      <div ref={host} className="globe__stage" />
+      <div ref={host} className="globe__stage">
+        {failed && <canvas ref={still} className="globe__still" aria-hidden />}
+      </div>
       {!failed && !reduced && (
         <button
           type="button"

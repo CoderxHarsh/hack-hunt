@@ -221,7 +221,10 @@ export default function Explorer() {
                 </button>
               ))}
             </div>
-            <select value={f.country} onChange={(e) => set("country", e.target.value)} aria-label="Country">
+            <label className="field-label" htmlFor="f-country">
+              Country
+            </label>
+            <select id="f-country" value={f.country} onChange={(e) => set("country", e.target.value)}>
               <option value="">Any country</option>
               {countries.map(([c, n]) => (
                 <option key={c} value={c}>
@@ -264,8 +267,11 @@ export default function Explorer() {
           </fieldset>
 
           <fieldset>
-            <legend>Theme</legend>
-            <select value={f.theme} onChange={(e) => set("theme", e.target.value)} aria-label="Theme">
+            <legend className="sr">Theme</legend>
+            <label className="field-label field-label--legend" htmlFor="f-theme">
+              Theme
+            </label>
+            <select id="f-theme" value={f.theme} onChange={(e) => set("theme", e.target.value)}>
               <option value="">Any theme</option>
               {themes.map(([t, n]) => (
                 <option key={t} value={t}>
@@ -318,12 +324,10 @@ export default function Explorer() {
             <button className="filters-btn" onClick={() => setPanelOpen(true)}>
               Filters{activeCount ? ` (${activeCount})` : ""}
             </button>
-            <select
-              className="sort"
-              value={f.sort}
-              onChange={(e) => set("sort", e.target.value as SortKey)}
-              aria-label="Sort by"
-            >
+            <label className="sort-label" htmlFor="f-sort">
+              Sort by
+            </label>
+            <select id="f-sort" className="sort" value={f.sort} onChange={(e) => set("sort", e.target.value as SortKey)}>
               {SORTS.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.label}
