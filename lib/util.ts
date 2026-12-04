@@ -44,8 +44,10 @@ export const MONTHS: Record<string, number> = {
 const RATES: Record<string, number> = {
   USD: 1, CAD: 0.72, AUD: 0.65, GBP: 1.27, EUR: 1.08, INR: 1 / 84, SGD: 0.74, JPY: 1 / 150, USDT: 1, USDC: 1,
 };
-export function toUSD(amount: number, currency: string): number {
-  return Math.round(amount * (RATES[currency.toUpperCase()] ?? 1));
+/** undefined for a currency we have no rate for (never guess 1:1, that put ₩/¥ prizes at the top). */
+export function toUSD(amount: number, currency: string): number | undefined {
+  const rate = RATES[currency.toUpperCase()];
+  return rate === undefined ? undefined : Math.round(amount * rate);
 }
 
 export function stripHtml(s: string): string {

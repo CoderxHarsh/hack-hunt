@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { normalizeDevpost, parseDevpostDates } from "../lib/sources/devpost";
+import { normalizeDevpost, parseDevpostDates, parseDevpostPrize, parseTimeLeft } from "../lib/sources/devpost";
+import { inferCountry, normalizeCountry } from "../lib/geo";
 import { normalizeDevfolio } from "../lib/sources/devfolio";
 import { normalizeUnstop } from "../lib/sources/unstop";
 import { normalizeHackerEarth } from "../lib/sources/hackerearth";
@@ -13,6 +14,9 @@ import { countdown } from "../lib/format";
 import { DEFAULT_FILTERS, applyFilters, filtersFromQuery } from "../lib/filters";
 
 const fx = (f: string) => readFileSync(join(__dirname, "fixtures", f), "utf8");
+/** Fixed fetch time so "about 9 hours left" in the fixture always means 18:00 UTC. */
+const FETCHED = new Date("2026-12-04T09:00:00Z");
+const devpost = () => JSON.parse(fx("devpost.json")).hackathons.map((h: any) => normalizeDevpost(h, FETCHED));
 let passed = 0;
 function test(name: string, fn: () => void) {
   try {
@@ -35,17 +39,23 @@ test("devpost date ranges", () => {
 });
 
 test("devpost normalize", () => {
-  const items = JSON.parse(fx("devpost.json")).hackathons.map(normalizeDevpost);
+  const items = devpost();
   const [kiro, , devweek, sussex, stan] = items;
   assert.equal(kiro.mode, "online");
   assert.equal(kiro.prizeText, "$100,000");
   assert.equal(kiro.prizeUSD, 100000);
-  assert.ok(kiro.tags.includes("Beginner friendly"));
+  assert.equal(kiro.beginnerFriendly, true);
+  assert.equal(kiro.hasCashPrize, true);
+  // "about 9 hours left" beats the 23:59 UTC guess from the date range.
+  assert.equal(kiro.deadline, "2026-12-04T18:00:00.000Z");
+  assert.equal(kiro.deadlineApprox, true);
   assert.ok(kiro.image!.startsWith("https://"));
   assert.equal(devweek.mode, "hybrid");
   assert.equal(devweek.status, "upcoming");
   assert.equal(sussex.mode, "in-person");
   assert.equal(sussex.prizeUSD, undefined);
+  assert.equal(sussex.hasCashPrize, false); // "£0"
+  assert.equal(devweek.beginnerFriendly, undefined); // untagged = unknown, not "no"
   assert.equal(sussex.image, undefined);
   assert.equal(stan.prizeUSD, Math.round(23000 * 0.72));
   assert.equal(stan.inviteOnly, true);
@@ -59,8 +69,11 @@ test("devfolio normalize", () => {
   assert.equal(items[0].deadline, "2026-12-05T18:29:00.000Z");
   assert.deepEqual(items[0].themes, []);
   assert.equal(items[1].mode, "online");
-  assert.ok(items[1].tags.includes("Solo allowed"));
-  assert.ok(items[2].tags.includes("Paid entry"));
+  assert.equal(items[0].soloAllowed, false); // team_min 2
+  assert.equal(items[0].freeEntry, true);
+  assert.equal(items[1].soloAllowed, true);
+  assert.equal(items[2].freeEntry, false);
+  assert.equal(items[2].hasCashPrize, undefined); // Devfolio listing has no prize data
   assert.equal(items[2].country, "Thailand");
 });
 
@@ -73,6 +86,11 @@ test("unstop normalize", () => {
   assert.equal(items[1].prizeText, undefined);
   assert.ok(items[1].tags.includes("Undergraduate"));
   assert.equal(items[1].teamMax, 1);
+  assert.equal(items[0].soloAllowed, false);
+  assert.equal(items[0].freeEntry, true);
+  assert.equal(items[0].hasCashPrize, true);
+  assert.equal(items[1].soloAllowed, true);
+  assert.equal(items[1].hasCashPrize, false); // prize list with no cash in it
 });
 
 test("hackerearth normalize", () => {
@@ -108,7 +126,7 @@ test("mlh html", () => {
 
 test("finalize drops ended, dedupes, sorts by deadline", () => {
   const now = new Date("2026-12-04T10:00:00Z");
-  const dp = JSON.parse(fx("devpost.json")).hackathons.map(normalizeDevpost);
+  const dp = devpost();
   const dupe = { ...dp[1], id: "x", source: "unstop" as const, prizeUSD: undefined, image: undefined };
   const out = finalize([...dp, dupe], now);
   assert.equal(out.filter((h) => h.title === "Open Agentic Web Challenge").length, 1);
@@ -120,7 +138,7 @@ test("finalize drops ended, dedupes, sorts by deadline", () => {
 
 test("cross-listed event becomes one row with apply options", () => {
   const now = new Date("2026-12-04T10:00:00Z");
-  const dp = JSON.parse(fx("devpost.json")).hackathons.map(normalizeDevpost);
+  const dp = devpost();
   const base = dp[1];
   const onUnstop = { ...base, id: "unstop-1", source: "unstop" as const, url: "https://unstop.com/x", prizeUSD: undefined, image: undefined, teamMin: 1, teamMax: 4, themes: ["Web3"] };
   const out = finalize([base, onUnstop], now);
@@ -136,7 +154,7 @@ test("cross-listed event becomes one row with apply options", () => {
   assert.deepEqual(idsOf(m), [base.id, "unstop-1"]);
   // Platform filter matches alternates too.
   const marks = { saved: new Set<string>(), applied: new Set<string>() };
-  assert.equal(applyFilters(out, { ...DEFAULT_FILTERS, sources: ["unstop"] }, marks, +now).length, 1);
+  assert.equal(applyFilters(out, { ...DEFAULT_FILTERS, sources: ["unstop"] }, marks, +now).sure.length, 1);
 });
 
 test("same name, far-apart dates: kept as two events", () => {
@@ -169,14 +187,79 @@ test("client filter drops events that closed after the feed was cached", () => {
   const [df] = JSON.parse(fx("devfolio.json")).result.map(normalizeDevfolio);
   const h = { ...df, deadline: "2026-12-04T12:00:00.000Z", endDate: undefined };
   const marks = { saved: new Set<string>(), applied: new Set<string>() };
-  assert.equal(applyFilters([h], DEFAULT_FILTERS, marks, +new Date("2026-12-04T11:00:00Z")).length, 1);
-  assert.equal(applyFilters([h], DEFAULT_FILTERS, marks, +new Date("2026-12-04T12:30:00Z")).length, 0);
+  assert.equal(applyFilters([h], DEFAULT_FILTERS, marks, +new Date("2026-12-04T11:00:00Z")).sure.length, 1);
+  assert.equal(applyFilters([h], DEFAULT_FILTERS, marks, +new Date("2026-12-04T12:30:00Z")).sure.length, 0);
 });
 
 test("old share links with removed status values still work", () => {
   const f = filtersFromQuery("statuses=ongoing,open&modes=online,moon");
   assert.deepEqual(f.statuses, ["open"]);
   assert.deepEqual(f.modes, ["online"]);
+});
+
+test("devpost prize: first amount only, currency, unknown currency", () => {
+  assert.deepEqual(parseDevpostPrize("$<span data-currency-value>10,000</span>"), { text: "$10,000", amount: 10000, currency: "USD", usd: 10000 });
+  assert.equal(parseDevpostPrize("$CAD <span>23,000</span>").currency, "CAD");
+  assert.equal(parseDevpostPrize("$5,000 + 2 x $1000").amount, 5000);
+  assert.equal(parseDevpostPrize("₹<span>50,000</span>").usd, Math.round(50000 / 84));
+  assert.equal(parseDevpostPrize("$5k").amount, 5000);
+  const won = parseDevpostPrize("₩<span>1,000,000</span>");
+  assert.equal(won.amount, 1000000);
+  assert.equal(won.usd, undefined); // no rate → no fake $1M at the top of "biggest prize"
+});
+
+test("devpost time left", () => {
+  const now = new Date("2026-12-04T09:00:00Z");
+  assert.equal(parseTimeLeft("about 9 hours left", now), +now + 9 * 3600000);
+  assert.equal(parseTimeLeft("about 1 hour left", now), +now + 3600000);
+  assert.equal(parseTimeLeft("less than a minute left", now), +now + 60000);
+  assert.equal(parseTimeLeft("18 days left", now), undefined);
+  assert.equal(parseTimeLeft(undefined, now), undefined);
+});
+
+test("country: codes, aliases, inference from free text", () => {
+  assert.equal(normalizeCountry("IN"), "India");
+  assert.equal(normalizeCountry("usa"), "United States");
+  assert.equal(normalizeCountry("Thailand"), "Thailand");
+  assert.equal(inferCountry("Mumbai"), "India");
+  assert.equal(inferCountry("Delhi NCR"), "India");
+  assert.equal(inferCountry("Rainbow Towers, Harare"), "Zimbabwe");
+  assert.equal(inferCountry("Stan HQ - Toronto"), "Canada");
+  assert.equal(inferCountry("Brighton"), "United Kingdom");
+  assert.equal(inferCountry("Santa Clara Convention Center + Online"), "United States");
+  assert.equal(inferCountry("London, Ontario"), "Canada"); // region beats city
+  assert.equal(inferCountry("Lahore, Punjab, Pakistan"), "Pakistan"); // country beats region
+  assert.equal(inferCountry("Indianapolis, Indiana"), "United States"); // "Indiana" is not India
+  assert.equal(inferCountry("Amy Gutman Hall"), undefined);
+});
+
+test("finalize fills countries for Devpost and MLH", () => {
+  const now = new Date("2026-12-04T10:00:00Z");
+  const out = finalize([...devpost(), ...parseMlhHtml(fx("mlh.html"), now)], now);
+  assert.equal(out.find((h) => h.title === "HackSussex GameJam 2026")!.country, "United Kingdom");
+  assert.equal(out.find((h) => h.title === "Hack AI x Stan")!.country, "Canada");
+  assert.equal(out.find((h) => h.title === "DeveloperWeek 2027 Hackathon")!.country, "United States");
+  assert.equal(out.find((h) => h.title === "Kiroween 2026")!.country, undefined); // online
+});
+
+test("unknown is shown as 'might match', no is dropped", () => {
+  const now = +new Date("2026-12-04T10:00:00Z");
+  const [df] = JSON.parse(fx("devfolio.json")).result.map(normalizeDevfolio);
+  const base = { ...df, deadline: "2026-12-20T00:00:00Z", inviteOnly: false };
+  const yes = { ...base, id: "yes", soloAllowed: true };
+  const no = { ...base, id: "no", soloAllowed: false };
+  const dunno = { ...base, id: "dunno", soloAllowed: undefined };
+  const marks = { saved: new Set<string>(), applied: new Set<string>() };
+  const r = applyFilters([no, dunno, yes], { ...DEFAULT_FILTERS, soloOnly: true }, marks, now);
+  assert.deepEqual(r.sure.map((h) => h.id), ["yes"]);
+  assert.deepEqual(r.unsure.map((u) => [u.h.id, u.unknown]), [["dunno", ["solo entry"]]]);
+  // Country filter: online never matches, unknown country goes to "might".
+  const inPerson = { ...base, id: "ip", mode: "in-person" as const, country: undefined };
+  const online = { ...base, id: "on", mode: "online" as const, country: undefined };
+  const india = { ...base, id: "in", mode: "in-person" as const, country: "India" };
+  const c = applyFilters([inPerson, online, india], { ...DEFAULT_FILTERS, country: "India" }, marks, now);
+  assert.deepEqual(c.sure.map((h) => h.id), ["in"]);
+  assert.deepEqual(c.unsure.map((u) => u.h.id), ["ip"]);
 });
 
 console.log(`\n${passed} tests passed`);

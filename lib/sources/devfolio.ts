@@ -11,9 +11,6 @@ export function normalizeDevfolio(h: any): Hackathon {
   const themes: string[] = (h.themes ?? [])
     .map((t: any) => t.name)
     .filter((n: string) => n && n !== "No Restrictions");
-  const tags: string[] = [];
-  if (s.paid) tags.push("Paid entry");
-  if (h.team_min === 1) tags.push("Solo allowed");
   return {
     id: `devfolio-${h.uuid}`,
     source: "devfolio",
@@ -30,11 +27,13 @@ export function normalizeDevfolio(h: any): Hackathon {
     deadline: s.reg_ends_at ?? h.starts_at ?? undefined,
     status: "open",
     themes,
-    tags,
+    tags: [],
     teamMin: h.team_min ?? undefined,
     teamMax: h.team_size ?? undefined,
     participants: h.participants_count ?? undefined,
     inviteOnly: !!h.private,
+    soloAllowed: typeof h.team_min === "number" ? h.team_min <= 1 : undefined,
+    freeEntry: typeof s.paid === "boolean" ? !s.paid : undefined,
   };
 }
 

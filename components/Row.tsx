@@ -4,6 +4,7 @@ import { Fragment, useState } from "react";
 import type { Hackathon, SourceId } from "@/lib/types";
 import { SOURCE_NAMES, sourcesOf } from "@/lib/types";
 import { calendarUrl, compact, countdown, dateRange, teamLabel } from "@/lib/format";
+import type { Unknown } from "@/lib/filters";
 
 const MODE_LABEL = { online: "Online", "in-person": "In person", hybrid: "Hybrid" } as const;
 
@@ -13,9 +14,19 @@ function applyLabel(source: SourceId, several: boolean): string {
   return several ? `Apply on ${SOURCE_NAMES[source]}` : "Apply";
 }
 
+const UNKNOWN_TEXT: Record<Unknown, string> = {
+  country: "which country it’s in",
+  deadline: "the deadline",
+  "cash prize": "whether there’s a cash prize",
+  "solo entry": "whether you can enter solo",
+  "beginner-friendly": "whether it’s beginner-friendly",
+  "entry fee": "whether there’s an entry fee",
+};
+
 export default function Row({
   h,
   now,
+  unknown = [],
   saved,
   applied,
   onSave,
@@ -24,6 +35,8 @@ export default function Row({
 }: {
   h: Hackathon;
   now: number;
+  /** Active filters this event's platform says nothing about. */
+  unknown?: Unknown[];
   saved: boolean;
   applied: boolean;
   onSave: () => void;
@@ -35,12 +48,25 @@ export default function Row({
   const dates = dateRange(h);
   const team = teamLabel(h);
   const cal = calendarUrl(h);
-  const visibleTags = h.tags.filter((t) => t !== "Solo allowed").slice(0, 3);
+  const visibleTags = [
+    ...(h.beginnerFriendly ? ["Beginner friendly"] : []),
+    ...(h.freeEntry === false ? ["Paid entry"] : []),
+    ...h.tags,
+  ].slice(0, 3);
   const alts = h.alternates ?? [];
 
   return (
     <li className={`row ${applied ? "is-applied" : ""}`}>
-      <div className={`clock ${cd.tone}`} title={h.deadline ? new Date(h.deadline).toLocaleString("en-IN") : undefined}>
+      <div
+        className={`clock ${cd.tone}`}
+        title={
+          h.deadlineApprox
+            ? "The platform doesn’t publish the exact deadline time. Check the event page."
+            : h.deadline
+              ? new Date(h.deadline).toLocaleString("en-IN")
+              : undefined
+        }
+      >
         <span className={`big ${cd.big.includes(" ") ? "date" : ""}`}>{cd.big}</span>
         <span className="unit">{cd.unit}</span>
       </div>
@@ -81,6 +107,12 @@ export default function Row({
             </li>
           ))}
         </ul>
+        {unknown.length > 0 && (
+          <p className="unsure-note">
+            {SOURCE_NAMES[h.source]} doesn’t say {unknown.map((u) => UNKNOWN_TEXT[u]).join(" or ")}. Check the event
+            page.
+          </p>
+        )}
         {h.themes.length > 0 && (
           <div className="themes">
             {h.themes.slice(0, 4).map((t) => (

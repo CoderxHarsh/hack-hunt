@@ -2,6 +2,7 @@ import type { FeedResponse, Hackathon, SourceId, SourceReport } from "./types";
 import { SOURCE_NAMES, sourcesOf } from "./types";
 import { titleKey } from "./util";
 import { isClosed } from "./status";
+import { inferCountry, normalizeCountry } from "./geo";
 import { fetchDevpost } from "./sources/devpost";
 import { fetchDevfolio } from "./sources/devfolio";
 import { fetchUnstop } from "./sources/unstop";
@@ -18,7 +19,13 @@ const FETCHERS: Record<SourceId, () => Promise<Hackathon[]>> = {
 
 /** Drop events you can no longer join, remove cross-listed duplicates, sort by deadline. */
 export function finalize(all: Hackathon[], now = new Date()): Hackathon[] {
-  const live = all.filter((h) => !isClosed(h, +now));
+  const live = all
+    .filter((h) => !isClosed(h, +now))
+    .map((h) => ({
+      ...h,
+      // One spelling per country ("IN" → "India"), and a guess from the location text when the platform gives none.
+      country: h.mode === "online" ? undefined : normalizeCountry(h.country) ?? inferCountry(h.location),
+    }));
   return mergeDuplicates(live).sort((a, b) => {
     const da = a.deadline ? +new Date(a.deadline) : Infinity;
     const db = b.deadline ? +new Date(b.deadline) : Infinity;
@@ -86,7 +93,8 @@ export function mergeDuplicates(list: Hackathon[]): Hackathon[] {
       if (from) merged[k] = from[k];
     };
     (["organizer", "tagline", "image", "startDate", "endDate", "country", "prizeText", "prizeUSD",
-      "teamMin", "teamMax", "participants"] as const).forEach(fill);
+      "teamMin", "teamMax", "participants", "soloAllowed", "beginnerFriendly", "freeEntry", "hasCashPrize"] as const)
+      .forEach(fill);
     if (merged.mode !== "online" && !merged.location) merged.location = others.find((o) => o.location)?.location;
     merged.themes = [...new Set(g.flatMap((h) => h.themes))];
     merged.tags = [...new Set(g.flatMap((h) => h.tags))];

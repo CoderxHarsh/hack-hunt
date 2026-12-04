@@ -140,6 +140,15 @@ select {
 .facts .mode-in-person::before { background: var(--urgent); }
 .facts .mode-hybrid::before { background: linear-gradient(90deg, var(--cobalt) 50%, var(--urgent) 50%); }
 .facts .tag { color: var(--muted); }
+.unsure-note {
+  margin: 8px 0 0; padding: 5px 9px; border-radius: 6px; width: fit-content; max-width: 100%;
+  background: #fff4dc; color: #6b4300; font-size: 13px; line-height: 1.35;
+}
+.unsure-head {
+  list-style: none; margin-top: 28px; padding: 12px 14px; border-radius: var(--r);
+  background: #fff4dc; color: #6b4300; font-size: 14px;
+}
+.unsure-head strong { color: #4d3000; }
 .themes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .themes button {
   border: 0; background: #e3e8f0; border-radius: 6px; padding: 2px 8px; font-size: 12.5px; cursor: pointer; color: var(--ink);

@@ -20,12 +20,10 @@ export function normalizeUnstop(h: any): Hackathon {
     .reduce((sum, p) => sum + p.cash, 0);
   const cashUSDOther = prizes
     .filter((p) => p.currencyCode && p.currencyCode !== "INR" && typeof p.cash === "number")
-    .reduce((sum, p) => sum + toUSD(p.cash, p.currencyCode), 0);
-  const prizeUSD = toUSD(cashINR, "INR") + cashUSDOther;
+    .reduce((sum, p) => sum + (toUSD(p.cash, p.currencyCode) ?? 0), 0);
+  const prizeUSD = (toUSD(cashINR, "INR") ?? 0) + cashUSDOther;
   const reg = h.regnRequirements ?? {};
   const tags: string[] = [];
-  if (h.isPaid) tags.push("Paid entry");
-  if (reg.min_team_size === 1) tags.push("Solo allowed");
   for (const f of h.filters ?? []) {
     if (f.type === "eligible" && f.name && f.name !== "All") tags.push(f.name);
   }
@@ -49,6 +47,10 @@ export function normalizeUnstop(h: any): Hackathon {
     teamMin: reg.min_team_size ?? undefined,
     teamMax: reg.max_team_size ?? undefined,
     participants: h.registerCount ?? undefined,
+    soloAllowed: typeof reg.min_team_size === "number" ? reg.min_team_size <= 1 : undefined,
+    freeEntry: typeof h.isPaid === "boolean" ? !h.isPaid : undefined,
+    // A prize list without any cash in it means "no cash prize"; no list at all means we don't know.
+    hasCashPrize: prizes.length ? prizeUSD > 0 : undefined,
   };
 }
 

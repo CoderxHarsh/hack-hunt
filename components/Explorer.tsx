@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { FeedResponse, Hackathon, Mode, SourceId, Status } from "@/lib/types";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import type { FeedResponse, Mode, SourceId, Status } from "@/lib/types";
 import { SOURCE_NAMES, hasMark, idsOf, sourcesOf } from "@/lib/types";
 import { isClosed } from "@/lib/status";
 import {
@@ -12,6 +12,7 @@ import {
   filtersToQuery,
   type Filters,
   type SortKey,
+  type Unknown,
 } from "@/lib/filters";
 import Row from "./Row";
 
@@ -119,7 +120,12 @@ export default function Explorer() {
   const now = useNow();
   // The feed can be up to ~2h old (CDN cache), so drop anything that closed since it was built.
   const all = useMemo(() => (feed?.hackathons ?? []).filter((h) => !isClosed(h, now)), [feed, now]);
-  const results = useMemo(() => applyFilters(all, f, { saved, applied }, now), [all, f, saved, applied, now]);
+  const res = useMemo(() => applyFilters(all, f, { saved, applied }, now), [all, f, saved, applied, now]);
+  // Confirmed matches first, then the ones the platform is silent about (with a note on each row).
+  const results = useMemo(
+    () => [...res.sure.map((h) => ({ h, unknown: [] as Unknown[] })), ...res.unsure],
+    [res],
+  );
 
   const countries = useMemo(() => {
     const m = new Map<string, number>();
@@ -341,9 +347,11 @@ export default function Explorer() {
 
           {feed && (
             <p className="result-count" aria-live="polite">
-              {results.length === all.length
+              {results.length === all.length && res.unsure.length === 0
                 ? `Showing all ${all.length}`
-                : `${results.length} of ${all.length} match`}
+                : res.unsure.length === 0
+                  ? `${res.sure.length} of ${all.length} match`
+                  : `${res.sure.length} of ${all.length} match, and ${res.unsure.length} more might (the platform doesn’t say)`}
             </p>
           )}
 
@@ -382,17 +390,25 @@ export default function Explorer() {
           )}
 
           <ol className="rows">
-            {results.slice(0, shown).map((h: Hackathon) => (
-              <Row
-                key={h.id}
-                h={h}
-                now={now}
-                saved={hasMark(saved, h)}
-                applied={hasMark(applied, h)}
-                onSave={() => toggleSaved(idsOf(h))}
-                onApplied={() => toggleApplied(idsOf(h))}
-                onTheme={(t) => set("theme", t)}
-              />
+            {results.slice(0, shown).map(({ h, unknown }, i) => (
+              <Fragment key={h.id}>
+                {i === res.sure.length && (
+                  <li className="unsure-head">
+                    <strong>Might also match.</strong> These platforms don’t say whether the event has everything you
+                    picked, so check the event page before you apply.
+                  </li>
+                )}
+                <Row
+                  h={h}
+                  now={now}
+                  unknown={unknown}
+                  saved={hasMark(saved, h)}
+                  applied={hasMark(applied, h)}
+                  onSave={() => toggleSaved(idsOf(h))}
+                  onApplied={() => toggleApplied(idsOf(h))}
+                  onTheme={(t) => set("theme", t)}
+                />
+              </Fragment>
             ))}
           </ol>
 

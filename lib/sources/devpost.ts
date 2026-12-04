@@ -25,21 +25,51 @@ export function parseDevpostDates(s: string): { start?: string; end?: string } {
   return { start: start.toISOString(), end: end.toISOString() };
 }
 
-export function parseDevpostPrize(raw?: string): { text?: string; usd?: number } {
+/** Most specific first: "$CAD" and "CA$" must not be read as plain "$". */
+const CURRENCIES: [RegExp, string][] = [
+  [/\bCAD\b|CA\$|C\$/, "CAD"],
+  [/\bAUD\b|A\$/, "AUD"],
+  [/\bSGD\b|S\$/, "SGD"],
+  [/\bINR\b|₹|\bRs\.?/i, "INR"],
+  [/\bGBP\b|£/, "GBP"],
+  [/\bEUR\b|€/, "EUR"],
+  [/\bJPY\b|¥/, "JPY"],
+  [/\bUSD\b|US\$|\$/, "USD"],
+];
+
+/**
+ * Devpost's prize_amount is HTML like `$<span data-currency-value>10,000</span>`. Only the first amount is read
+ * (stripping every non-digit used to glue "$5,000 + 2 x $1000" into one huge number). Unknown currency → no USD value.
+ */
+export function parseDevpostPrize(raw?: string): { text?: string; amount?: number; currency?: string; usd?: number } {
   if (!raw) return {};
-  const text = stripHtml(raw);
-  const amount = Number(text.replace(/[^0-9.]/g, ""));
-  if (!amount) return {};
-  let cur = "USD";
-  if (text.includes("£")) cur = "GBP";
-  else if (text.includes("€")) cur = "EUR";
-  else if (text.includes("₹")) cur = "INR";
-  else if (/CAD/.test(text)) cur = "CAD";
-  else if (/AUD/.test(text)) cur = "AUD";
-  return { text, usd: toUSD(amount, cur) };
+  const text = stripHtml(raw).replace(/\s+/g, " ").trim();
+  const m = text.match(/(\d[\d,]*(?:\.\d+)?)\s*([kKmM])?\b/);
+  if (!m) return { text };
+  let amount = Number(m[1].replace(/,/g, ""));
+  if (m[2]) amount *= /k/i.test(m[2]) ? 1e3 : 1e6;
+  const currency = CURRENCIES.find(([re]) => re.test(text))?.[1];
+  return { text, amount, currency, usd: currency && amount ? toUSD(amount, currency) : undefined };
 }
 
-export function normalizeDevpost(h: any): Hackathon {
+/**
+ * Devpost only gives dates, but also "about 9 hours left" (Rails distance_of_time_in_words). Inside the last day
+ * that pins the deadline to within ~30 minutes; for "N days left" the date is all we have.
+ */
+const QUARTER_HOUR = 15 * 60000;
+
+export function parseTimeLeft(s: string | undefined, now: Date): number | undefined {
+  const m = s?.trim().match(/^(?:about |less than |over |almost )?(an?|\d+) (minute|hour)s? left$/i);
+  if (!m) return undefined;
+  const n = /^an?$/i.test(m[1]) ? 1 : Number(m[1]);
+  const at = +now + n * (m[2].toLowerCase() === "hour" ? 3600000 : 60000);
+  // "about N hours" is only good to ±30 min; snap to the quarter hour so it doesn't look falsely exact.
+  return m[2].toLowerCase() === "hour" ? Math.round(at / QUARTER_HOUR) * QUARTER_HOUR : at;
+}
+
+/** `fetchedAt` anchors "N hours left"; pass it explicitly (Array.map would pass the index). */
+export function normalizeDevpost(h: any, fetchedAt: Date = new Date()): Hackathon {
+  if (!(fetchedAt instanceof Date)) fetchedAt = new Date();
   const loc: string = h.displayed_location?.location ?? "";
   const online = h.displayed_location?.icon === "globe";
   let mode: Mode = online ? "online" : "in-person";
@@ -48,9 +78,11 @@ export function normalizeDevpost(h: any): Hackathon {
   const prize = parseDevpostPrize(h.prize_amount);
   const themes: string[] = (h.themes ?? []).map((t: any) => t.name);
   const tags: string[] = [];
-  if (themes.includes("Beginner Friendly")) tags.push("Beginner friendly");
   if (h.invite_only) tags.push("Invite only");
   const thumb: string | undefined = h.thumbnail_url;
+  const soon = parseTimeLeft(h.time_left_to_submission, fetchedAt);
+  // Trust "N hours left" unless it disagrees with the listed end date by more than a day.
+  const deadline = soon && end && soon <= +new Date(end) + 86400000 ? new Date(soon).toISOString() : end;
   return {
     id: `devpost-${h.id}`,
     source: "devpost",
@@ -62,11 +94,16 @@ export function normalizeDevpost(h: any): Hackathon {
     location: online ? "Online" : clean(loc),
     startDate: start,
     endDate: end,
-    deadline: end,
+    deadline,
+    deadlineApprox: true,
     allDay: true,
     status: h.open_state === "open" ? "open" : "upcoming",
-    prizeText: prize.usd ? prize.text : undefined,
+    prizeText: prize.amount ? prize.text : undefined,
     prizeUSD: prize.usd,
+    // "£0" means no cash; a missing amount means we don't know.
+    hasCashPrize: prize.amount !== undefined ? prize.amount > 0 : undefined,
+    // Devpost tags beginner events; an untagged event may still welcome beginners, so absent = unknown.
+    beginnerFriendly: themes.includes("Beginner Friendly") || undefined,
     themes: themes.filter((t) => t !== "Beginner Friendly"),
     tags,
     participants: h.registrations_count,
@@ -75,6 +112,7 @@ export function normalizeDevpost(h: any): Hackathon {
 }
 
 export async function fetchDevpost(): Promise<Hackathon[]> {
+  const fetchedAt = new Date();
   const first = await getJSON(`${BASE}&page=1`);
   const perPage = first.meta?.per_page || 9;
   const pages = Math.min(MAX_PAGES, Math.ceil((first.meta?.total_count ?? 0) / perPage));
@@ -83,5 +121,5 @@ export async function fetchDevpost(): Promise<Hackathon[]> {
     6,
     (p) => getJSON(`${BASE}&page=${p}`).catch(() => ({ hackathons: [] })),
   );
-  return [first, ...rest].flatMap((r: any) => r.hackathons ?? []).map(normalizeDevpost);
+  return [first, ...rest].flatMap((r: any) => r.hackathons ?? []).map((h: any) => normalizeDevpost(h, fetchedAt));
 }

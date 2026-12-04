@@ -31,6 +31,16 @@ export interface Hackathon {
   teamMax?: number;
   participants?: number;
   inviteOnly?: boolean;
+  /**
+   * Yes/no facts used by the "Must have" filters. `undefined` means the platform doesn't say:
+   * such events are still shown, in a separate "check on the event page" group.
+   */
+  soloAllowed?: boolean;
+  beginnerFriendly?: boolean;
+  freeEntry?: boolean;
+  hasCashPrize?: boolean;
+  /** The exact deadline time isn't published by the platform (Devpost), so the countdown is approximate. */
+  deadlineApprox?: boolean;
   /** Same event listed on other platforms (filled by finalize when it merges duplicates). */
   alternates?: Alternate[];
 }

@@ -13,7 +13,7 @@ import { parseMlhHtml } from "./sources/mlh";
 export function mockFeed(): FeedResponse {
   const fx = (f: string) => readFileSync(join(process.cwd(), "tests/fixtures", f), "utf8");
   const all = [
-    ...JSON.parse(fx("devpost.json")).hackathons.map(normalizeDevpost),
+    ...JSON.parse(fx("devpost.json")).hackathons.map((h: any) => normalizeDevpost(h)),
     ...JSON.parse(fx("devfolio.json")).result.map(normalizeDevfolio),
     ...JSON.parse(fx("unstop.json")).data.data.map(normalizeUnstop),
     ...JSON.parse(fx("hackerearth.json")).response.map(normalizeHackerEarth),

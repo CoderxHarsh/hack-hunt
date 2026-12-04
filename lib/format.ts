@@ -13,7 +13,7 @@ export function countdown(h: Hackathon, now = Date.now()): Countdown {
   const ms = +new Date(h.deadline) - now;
   // Closed events are filtered out before render; this only covers the minute between checks.
   if (ms <= 0) return { big: "Closed", unit: "registration closed", tone: "none" };
-  const label = h.source === "mlh" ? "until it starts" : "to apply";
+  const label = (h.source === "mlh" ? "until it starts" : "to apply") + (h.deadlineApprox ? " (approx.)" : "");
   if (ms < DAY) {
     const hrs = Math.max(1, Math.round(ms / 3600000));
     return { big: `${hrs}h`, unit: label, tone: "urgent" };

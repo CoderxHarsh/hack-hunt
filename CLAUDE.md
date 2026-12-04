@@ -31,6 +31,7 @@ There is no ESLint, Prettier or CI yet. Git repo on `main` (see Decisions for co
 app/layout.tsx                 metadata, fonts, inline SVG favicon
 app/page.tsx                   renders <Explorer/> (the page is static; all data is fetched on the client)
 app/api/hackathons/route.ts    GET → FeedResponse. force-dynamic, CDN cache s-maxage=3600 + swr=3600, CORS *
+lib/geo.ts                     country codes/aliases + inferring a country from free-text locations
 lib/status.ts                  closesAt()/isClosed(), shared by server and client
 lib/types.ts                   Hackathon, FeedResponse, SourceReport, SOURCE_NAMES
 lib/sources/<name>.ts          one adapter per platform: fetchX() + a pure normalizeX()/parseX() that tests call
@@ -51,13 +52,15 @@ tests/fixtures/*               saved real API responses (JSON) and an MLH HTML s
 
 | Source | `deadline` is | `status` from | Notes |
 |---|---|---|---|
-| Devpost | end of submission period, 23:59 **UTC** (real timezone unknown) | `open_state` | `allDay: true`. No country, no team size |
+| Devpost | inside the last day: fetch time + `time_left_to_submission` ("about 9 hours left", snapped to 15 min); otherwise end date 23:59 UTC. Always `deadlineApprox` | `open_state` | `allDay: true`. Location is free text, country inferred by `lib/geo.ts`. No team size |
 | Devfolio | `reg_ends_at` (fallback `starts_at`) | always `open` (API filter) | private + non-HACKATHON types dropped |
 | Unstop | `end_regn_dt` (fallback `end_date`) | `regn_open` | prizes summed per currency, INR shown as ₹ |
 | HackerEarth | event end | `ONGOING` → open | usually only 1–2 hackathons |
 | MLH | event **start** date (no registration deadline exists) | always `upcoming` | HTML scrape, year from season heading. Countries are 2-letter codes |
 
-- `prizeUSD` is only for sorting and the "cash prize" filter. The FX table in `lib/util.ts` is hardcoded; unknown currencies fall back to rate 1.
+- `prizeUSD` is only for sorting and the "cash prize" filter. The FX table in `lib/util.ts` is hardcoded; `toUSD()` returns `undefined` for a currency it has no rate for.
+- Yes/no facts `soloAllowed`, `beginnerFriendly`, `freeEntry`, `hasCashPrize` are tri-state: `undefined` = the platform doesn't say. Adapters must only set `false` when the platform explicitly says no. `applyFilters()` returns `{ sure, unsure }`; unsure rows carry which facts are unknown and the UI shows them under "Might also match" with a "check the event page" note.
+- Countries: `finalize()` runs `normalizeCountry()` / `inferCountry()` (`lib/geo.ts`) so every event has one spelling ("India", never "IN"). Add new places to the right tier in `geo.ts` (country > region > city); leave ambiguous names out.
 - Cross-listed events: `mergeDuplicates()` (`lib/aggregate.ts`) groups listings whose `eventKey()` (title without a trailing year) matches **and** any of their dates are within 10 days. The richest listing (not MLH if possible) is the main row, its empty fields are filled from the others, and the others go in `alternates`. Always use `sourcesOf(h)` / `idsOf(h)` / `hasMark()` (`lib/types.ts`) rather than `h.source` / `h.id` when filtering by platform or checking marks.
 - `finalize()` is shared by the live feed, mock feed and tests. It drops every event where `isClosed()` (`lib/status.ts`) is true: deadline, else end date, in the past.
 - Statuses are only `open` and `upcoming`. There is no "ongoing"/"Live": an event you can't join any more is removed. The client re-runs `isClosed()` every minute (`useNow` in `Explorer.tsx`) because the cached feed can be ~2h old.
@@ -79,14 +82,14 @@ Wrong data shown to users
 - ✅ **B2** `countdown()` shows "Live / happening now" whenever the deadline is in the past (`lib/format.ts`), for every source.
 - ✅ **B3** The feed can be up to ~25h old (CDN `s-maxage=3600` + `stale-while-revalidate=86400`, plus the 1h memo), and the client never re-checks deadlines, so expired events stay visible.
 - ✅ **B4** Dedupe used only the normalised title, so a same-named event in another season could merge, "HoyaHacks 2027" vs "HoyaHacks" did not, and the losing listing's apply link was lost. (Re-checked: the 8 merges seen on 2026-12-04 were all the same event; platforms just report different dates.)
-- **B5** Devpost never sets `country` (64 in-person/hybrid events, 0 with a country), so the country filter hides every Devpost offline event.
-- **B6** Devpost deadlines are forced to 23:59 UTC. The real deadline can be hours off, which also affects the countdown and the calendar link.
+- ✅ **B5** Devpost never sets `country` (64 in-person/hybrid events, 0 with a country), so the country filter hides every Devpost offline event.
+- ✅ **B6** Devpost deadlines are forced to 23:59 UTC. The real deadline can be hours off, which also affects the countdown and the calendar link.
 
 Filters and data quality
-- **F1** "Unknown" is treated as "no": Solo only works for Unstop/Devfolio (the only sources with `teamMin`), Beginner only for Devpost, Free entry only for Devfolio/Unstop.
+- ✅ **F1** "Unknown" is treated as "no": Solo only works for Unstop/Devfolio (the only sources with `teamMin`), Beginner only for Devpost, Free entry only for Devfolio/Unstop.
 - **F2** Themes are not normalised across sources (different names for the same theme), and MLH/HackerEarth have none. A theme from the URL that is not in the top-40 list shows a blank select.
-- **F3** Countries mix full names and codes; aliases cover only ~20 codes.
-- **F4** `toUSD()` uses rate 1 for unknown currencies; Devpost prize parsing strips all non-digits, so text with two numbers becomes one big number.
+- ✅ **F3** Countries mix full names and codes; aliases cover only ~20 codes.
+- ✅ **F4** `toUSD()` uses rate 1 for unknown currencies; Devpost prize parsing strips all non-digits, so text with two numbers becomes one big number.
 - **F5** MLH `deadline` is the start date, so sorting by deadline mixes registration deadlines with start dates.
 - **F6** Saved/Applied items vanish once the event ends (to fix in the Phase 2 tracker). ✅ Fixed: marks no longer get lost when the main listing switches source.
 

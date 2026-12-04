@@ -90,42 +90,60 @@ function haystack(h: Hackathon): string {
     .toLowerCase();
 }
 
+/** A "must have" the platform doesn't tell us about. Shown to the user as "check on the event page". */
+export type Unknown = "country" | "deadline" | "cash prize" | "solo entry" | "beginner-friendly" | "entry fee";
+
+export interface FilterResult {
+  /** Known to match every filter. */
+  sure: Hackathon[];
+  /** Match everything we know, but the platform is silent on at least one "must have". Shown after `sure`. */
+  unsure: { h: Hackathon; unknown: Unknown[] }[];
+}
+
 export function applyFilters(
   list: Hackathon[],
   f: Filters,
   marks: { saved: Set<string>; applied: Set<string> },
   now = Date.now(),
-): Hackathon[] {
+): FilterResult {
   const words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
-  const out = list.filter((h) => {
-    if (isClosed(h, now)) return false;
-    if (f.tab === "saved" && !hasMark(marks.saved, h)) return false;
-    if (f.tab === "applied" && !hasMark(marks.applied, h)) return false;
-    if (f.modes.length && !f.modes.includes(h.mode)) return false;
-    if (f.statuses.length && !f.statuses.includes(h.status)) return false;
-    if (f.sources.length && !sourcesOf(h).some((s) => f.sources.includes(s))) return false;
-    if (f.country) {
-      if (f.country === "__online") {
-        if (h.mode !== "online") return false;
-      } else if (countryOf(h) !== f.country) return false;
-    }
-    if (f.theme && !h.themes.includes(f.theme)) return false;
-    if (f.within) {
-      if (!h.deadline) return false;
-      const ms = +new Date(h.deadline) - now;
-      if (ms < 0 || ms > f.within * 86400000) return false;
-    }
-    if (f.cashOnly && !(h.prizeUSD && h.prizeUSD > 0)) return false;
-    if (f.soloOnly && !(h.teamMin === undefined ? h.tags.includes("Solo allowed") : h.teamMin <= 1)) return false;
-    if (f.beginner && !h.tags.some((t) => /beginner/i.test(t))) return false;
-    if (f.hideInvite && h.inviteOnly) return false;
-    if (f.hidePaid && h.tags.includes("Paid entry")) return false;
+  const sure: Hackathon[] = [];
+  const unsure: FilterResult["unsure"] = [];
+
+  for (const h of list) {
+    if (isClosed(h, now)) continue;
+    if (f.tab === "saved" && !hasMark(marks.saved, h)) continue;
+    if (f.tab === "applied" && !hasMark(marks.applied, h)) continue;
+    if (f.modes.length && !f.modes.includes(h.mode)) continue;
+    if (f.statuses.length && !f.statuses.includes(h.status)) continue;
+    if (f.sources.length && !sourcesOf(h).some((s) => f.sources.includes(s))) continue;
+    if (f.theme && !h.themes.includes(f.theme)) continue;
+    if (f.hideInvite && h.inviteOnly) continue;
     if (words.length) {
       const hay = haystack(h);
-      if (!words.every((w) => hay.includes(w))) return false;
+      if (!words.every((w) => hay.includes(w))) continue;
     }
-    return true;
-  });
+
+    // Yes/no filters: false drops the event, undefined (platform doesn't say) keeps it in the "unsure" group.
+    const checks: [boolean, boolean | undefined, Unknown][] = [
+      [!!f.country, h.mode === "online" ? false : h.country === undefined ? undefined : h.country === f.country, "country"],
+      [!!f.within, withinDays(h, f.within, now), "deadline"],
+      [f.cashOnly, (h.prizeUSD ?? 0) > 0 ? true : h.hasCashPrize, "cash prize"],
+      [f.soloOnly, h.soloAllowed, "solo entry"],
+      [f.beginner, h.beginnerFriendly, "beginner-friendly"],
+      [f.hidePaid, h.freeEntry, "entry fee"],
+    ];
+    const unknown: Unknown[] = [];
+    let fail = false;
+    for (const [active, ok, label] of checks) {
+      if (!active) continue;
+      if (ok === false) fail = true;
+      else if (ok === undefined) unknown.push(label);
+    }
+    if (fail) continue;
+    if (unknown.length) unsure.push({ h, unknown });
+    else sure.push(h);
+  }
 
   const time = (s?: string) => (s ? +new Date(s) : Infinity);
   const sorters: Record<SortKey, (a: Hackathon, b: Hackathon) => number> = {
@@ -134,19 +152,19 @@ export function applyFilters(
     prize: (a, b) => (b.prizeUSD ?? 0) - (a.prizeUSD ?? 0),
     popular: (a, b) => (b.participants ?? 0) - (a.participants ?? 0),
   };
-  return out.sort(sorters[f.sort]);
+  const by = sorters[f.sort];
+  sure.sort(by);
+  unsure.sort((a, b) => by(a.h, b.h));
+  return { sure, unsure };
 }
 
-const COUNTRY_ALIASES: Record<string, string> = {
-  US: "United States", USA: "United States", "United States of America": "United States",
-  CA: "Canada", IN: "India", GB: "United Kingdom", UK: "United Kingdom", DE: "Germany",
-  FR: "France", ES: "Spain", IT: "Italy", NL: "Netherlands", AU: "Australia", SG: "Singapore",
-  MX: "Mexico", BR: "Brazil", IE: "Ireland", JP: "Japan", NG: "Nigeria", PK: "Pakistan", AE: "United Arab Emirates",
-};
+function withinDays(h: Hackathon, days: number, now: number): boolean | undefined {
+  if (!h.deadline) return undefined;
+  const ms = +new Date(h.deadline) - now;
+  return ms >= 0 && ms <= days * 86400000;
+}
 
+/** Country for the filter list. Already normalised and inferred on the server (lib/geo.ts via finalize). */
 export function countryOf(h: Hackathon): string | undefined {
-  if (h.mode === "online") return undefined;
-  const c = h.country?.trim();
-  if (!c) return undefined;
-  return COUNTRY_ALIASES[c] ?? c;
+  return h.mode === "online" ? undefined : h.country;
 }
