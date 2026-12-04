@@ -1,0 +1,115 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import assert from "node:assert/strict";
+import { normalizeDevpost, parseDevpostDates } from "../lib/sources/devpost";
+import { normalizeDevfolio } from "../lib/sources/devfolio";
+import { normalizeUnstop } from "../lib/sources/unstop";
+import { normalizeHackerEarth } from "../lib/sources/hackerearth";
+import { parseMlhHtml, parseMlhDate } from "../lib/sources/mlh";
+import { finalize } from "../lib/aggregate";
+
+const fx = (f: string) => readFileSync(join(__dirname, "fixtures", f), "utf8");
+let passed = 0;
+function test(name: string, fn: () => void) {
+  try {
+    fn();
+    passed++;
+    console.log("  ok  ", name);
+  } catch (e) {
+    console.error("  FAIL", name, "\n", e);
+    process.exitCode = 1;
+  }
+}
+
+test("devpost date ranges", () => {
+  assert.deepEqual(parseDevpostDates("Oct 30 - Dec 04, 2026").start, "2026-10-30T00:00:00.000Z");
+  assert.equal(parseDevpostDates("Oct 30 - Dec 04, 2026").end, "2026-12-04T23:59:00.000Z");
+  assert.equal(parseDevpostDates("Dec 05 - 06, 2026").end, "2026-12-06T23:59:00.000Z");
+  assert.equal(parseDevpostDates("Nov 11, 2026 - Jan 11, 2027").start, "2026-11-11T00:00:00.000Z");
+  assert.equal(parseDevpostDates("Dec 20 - Jan 05, 2027").start, "2026-12-20T00:00:00.000Z");
+  assert.equal(parseDevpostDates("Dec 05, 2026").end, "2026-12-05T23:59:00.000Z");
+});
+
+test("devpost normalize", () => {
+  const items = JSON.parse(fx("devpost.json")).hackathons.map(normalizeDevpost);
+  const [kiro, , devweek, sussex, stan] = items;
+  assert.equal(kiro.mode, "online");
+  assert.equal(kiro.prizeText, "$100,000");
+  assert.equal(kiro.prizeUSD, 100000);
+  assert.ok(kiro.tags.includes("Beginner friendly"));
+  assert.ok(kiro.image!.startsWith("https://"));
+  assert.equal(devweek.mode, "hybrid");
+  assert.equal(devweek.status, "upcoming");
+  assert.equal(sussex.mode, "in-person");
+  assert.equal(sussex.prizeUSD, undefined);
+  assert.equal(sussex.image, undefined);
+  assert.equal(stan.prizeUSD, Math.round(23000 * 0.72));
+  assert.equal(stan.inviteOnly, true);
+});
+
+test("devfolio normalize", () => {
+  const items = JSON.parse(fx("devfolio.json")).result.map(normalizeDevfolio);
+  assert.equal(items[0].mode, "in-person");
+  assert.equal(items[0].location, "Ernakulam, Keralam, India");
+  assert.equal(items[0].url, "https://hft2026.devfolio.co/");
+  assert.equal(items[0].deadline, "2026-12-05T18:29:00.000Z");
+  assert.deepEqual(items[0].themes, []);
+  assert.equal(items[1].mode, "online");
+  assert.ok(items[1].tags.includes("Solo allowed"));
+  assert.ok(items[2].tags.includes("Paid entry"));
+  assert.equal(items[2].country, "Thailand");
+});
+
+test("unstop normalize", () => {
+  const items = JSON.parse(fx("unstop.json")).data.data.map(normalizeUnstop);
+  assert.equal(items[0].mode, "in-person");
+  assert.equal(items[0].prizeText, "₹1,00,000");
+  assert.equal(items[0].location, "Dehradun, Uttarakhand, India");
+  assert.equal(items[1].mode, "online");
+  assert.equal(items[1].prizeText, undefined);
+  assert.ok(items[1].tags.includes("Undergraduate"));
+  assert.equal(items[1].teamMax, 1);
+});
+
+test("hackerearth normalize", () => {
+  const [h] = JSON.parse(fx("hackerearth.json")).response.map(normalizeHackerEarth);
+  assert.equal(h.status, "open");
+  assert.equal(h.endDate, "2027-01-17T17:30:00.000Z");
+});
+
+test("mlh dates", () => {
+  assert.equal(parseMlhDate("DEC 04 - 06", 2026).start, "2026-12-04T00:00:00.000Z");
+  assert.equal(parseMlhDate("DEC 30 - JAN 01", 2026).end, "2027-01-01T23:59:00.000Z");
+  assert.equal(parseMlhDate("MAR 3", 2027).end, "2027-03-03T23:59:00.000Z");
+});
+
+test("mlh html", () => {
+  const items = parseMlhHtml(fx("mlh.html"), new Date("2026-12-04T10:00:00Z"));
+  assert.equal(items.length, 3);
+  const [cats, tech, data] = items;
+  assert.equal(cats.title, "Hack Cats");
+  assert.equal(cats.startDate, "2026-12-04T00:00:00.000Z");
+  assert.equal(cats.status, "ongoing");
+  assert.equal(cats.country, "US");
+  assert.equal(cats.image, "https://mlh.com/logo1.png");
+  assert.equal(tech.startDate, "2027-01-15T00:00:00.000Z");
+  assert.deepEqual(tech.themes, ["Hardware"]);
+  assert.equal(tech.location, "Rajpura, Punjab, IN");
+  assert.equal(data.mode, "online");
+  assert.equal(data.endDate, "2027-02-01T23:59:00.000Z");
+  assert.ok(data.tags.includes("Diversity"));
+});
+
+test("finalize drops ended, dedupes, sorts by deadline", () => {
+  const now = new Date("2026-12-04T10:00:00Z");
+  const dp = JSON.parse(fx("devpost.json")).hackathons.map(normalizeDevpost);
+  const dupe = { ...dp[1], id: "x", source: "unstop" as const, prizeUSD: undefined, image: undefined };
+  const out = finalize([...dp, dupe], now);
+  assert.equal(out.filter((h) => h.title === "Open Agentic Web Challenge").length, 1);
+  assert.equal(out.find((h) => h.title === "Open Agentic Web Challenge")!.source, "devpost");
+  const old = { ...dp[0], id: "old", title: "Old one", endDate: "2026-11-01T00:00:00Z", deadline: "2026-11-01T00:00:00Z" };
+  assert.ok(!finalize([old], now).length);
+  for (let i = 1; i < out.length; i++) assert.ok(+new Date(out[i - 1].deadline!) <= +new Date(out[i].deadline!));
+});
+
+console.log(`\n${passed} tests passed`);

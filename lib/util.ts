@@ -1,0 +1,62 @@
+export const UA =
+  "Mozilla/5.0 (compatible; HackHunt/1.0; +https://github.com/) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36";
+
+export async function getJSON<T = any>(url: string, timeoutMs = 15000): Promise<T> {
+  const res = await fetch(url, {
+    headers: { "User-Agent": UA, Accept: "application/json" },
+    signal: AbortSignal.timeout(timeoutMs),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${new URL(url).host}`);
+  return res.json() as Promise<T>;
+}
+
+export async function getText(url: string, timeoutMs = 15000): Promise<string> {
+  const res = await fetch(url, {
+    headers: { "User-Agent": UA, Accept: "text/html" },
+    signal: AbortSignal.timeout(timeoutMs),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${new URL(url).host}`);
+  return res.text();
+}
+
+/** Run async tasks with a concurrency limit. */
+export async function pool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let i = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (i < items.length) {
+      const idx = i++;
+      out[idx] = await fn(items[idx]);
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
+export const MONTHS: Record<string, number> = {
+  jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
+  jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
+};
+
+/** Rough conversion to USD for sorting only. */
+const RATES: Record<string, number> = {
+  USD: 1, CAD: 0.72, AUD: 0.65, GBP: 1.27, EUR: 1.08, INR: 1 / 84, SGD: 0.74, JPY: 1 / 150, USDT: 1, USDC: 1,
+};
+export function toUSD(amount: number, currency: string): number {
+  return Math.round(amount * (RATES[currency.toUpperCase()] ?? 1));
+}
+
+export function stripHtml(s: string): string {
+  return s.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").trim();
+}
+
+export function clean(s?: string | null): string | undefined {
+  const t = (s ?? "").replace(/\s+/g, " ").trim();
+  return t || undefined;
+}
+
+export function titleKey(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]/g, "");
+}

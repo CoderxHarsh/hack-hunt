@@ -1,0 +1,117 @@
+# HackHunt — project context
+
+A single page that lists every open hackathon from Devpost, MLH, Devfolio, Unstop and HackerEarth, sorted by deadline, with filters, a Saved/Applied list (localStorage) and a public JSON API. There is no database and no login. Data is scraped live from unofficial endpoints and cached.
+
+The owner writes in Hinglish. Reply in Hinglish unless asked otherwise.
+
+## Commands
+
+```bash
+npm install
+npm run dev                    # live data, http://localhost:3000
+HACKHUNT_MOCK=1 npm run dev    # fixtures only, no network (PowerShell: $env:HACKHUNT_MOCK=1; npm run dev)
+npm test                       # tsx tests/run.ts — adapter + finalize tests against tests/fixtures
+npx tsc --noEmit               # typecheck
+npm run build                  # Next production build
+```
+
+There is no ESLint, Prettier or CI yet. Git repo on `main` (see Decisions for commit rules).
+
+## Stack
+
+- Next.js 16 (App Router), React 19, TypeScript strict, path alias `@/*` → project root
+- `cheerio` for the MLH HTML page only
+- Plain CSS in `app/globals.css` (no Tailwind). Fonts come from Google Fonts via `<link>` in `app/layout.tsx`
+- Tests: a small hand-written runner in `tests/run.ts` (no Jest/Vitest)
+- Deploy target: Vercel (see README)
+
+## Layout
+
+```
+app/layout.tsx                 metadata, fonts, inline SVG favicon
+app/page.tsx                   renders <Explorer/> (the page is static; all data is fetched on the client)
+app/api/hackathons/route.ts    GET → FeedResponse. force-dynamic, CDN cache s-maxage=3600 + swr=86400, CORS *
+lib/types.ts                   Hackathon, FeedResponse, SourceReport, SOURCE_NAMES
+lib/sources/<name>.ts          one adapter per platform: fetchX() + a pure normalizeX()/parseX() that tests call
+lib/aggregate.ts               FETCHERS map, finalize() (drop ended, recompute status, dedupe, sort), in-memory memo (1h)
+lib/filters.ts                 Filters type, URL <-> filters, applyFilters() + sorting, country aliases
+lib/format.ts                  countdown(), dates, team label, Google Calendar link
+lib/util.ts                    fetch helpers (15s timeout, custom UA), pool(), rough FX table toUSD(), string helpers
+lib/mock.ts                    builds a feed from tests/fixtures for HACKHUNT_MOCK=1
+components/Explorer.tsx        the whole client UI: filters panel, tabs, list, paging (40 at a time), footer
+components/Row.tsx             one hackathon row: countdown, thumb, facts, prize, Apply/Save/Applied/Calendar
+tests/fixtures/*               saved real API responses (JSON) and an MLH HTML sample
+```
+
+## Data model rules
+
+- `Hackathon.id` is `<source>-<native id>` (MLH: slug of title + year). Saved/Applied marks in localStorage (`hh:saved`, `hh:applied`) are keyed by this id, so changing an id format loses users' marks.
+- `deadline` means different things per source. Keep this in mind for sorting and labels:
+
+| Source | `deadline` is | `status` from | Notes |
+|---|---|---|---|
+| Devpost | end of submission period, 23:59 **UTC** (real timezone unknown) | `open_state` | `allDay: true`. No country, no team size |
+| Devfolio | `reg_ends_at` (fallback `starts_at`) | always `open` (API filter) | private + non-HACKATHON types dropped |
+| Unstop | `end_regn_dt` (fallback `end_date`) | `regn_open` | prizes summed per currency, INR shown as ₹ |
+| HackerEarth | event end | `ONGOING` → open | usually only 1–2 hackathons |
+| MLH | event **start** date (no registration deadline exists) | from dates | HTML scrape, year from season heading. Countries are 2-letter codes |
+
+- `prizeUSD` is only for sorting and the "cash prize" filter. The FX table in `lib/util.ts` is hardcoded; unknown currencies fall back to rate 1.
+- `finalize()` is shared by the live feed, mock feed and tests. It mutates `status` on the objects passed in.
+
+## Adding or fixing a source
+
+1. Put a fresh real response in `tests/fixtures/`.
+2. Keep parsing in a pure exported function so `tests/run.ts` can test it without network.
+3. Add the fetcher to `FETCHERS` (`lib/aggregate.ts`) and the id to `SourceId` / `SOURCE_NAMES` (`lib/types.ts`), and to `lib/mock.ts`.
+4. Run `npm test` and `npx tsc --noEmit`.
+
+## Known issues (audit of 2026-12-04)
+
+Verified against live data that day (385 events: Devpost 159, Unstop 182, MLH 22, Devfolio 21, HackerEarth 1). IDs are used in the plan; mark them done here when fixed.
+
+Wrong data shown to users
+- **B1** `finalize()` flips an `open` event whose deadline has passed to `ongoing`, and the UI shows it as "Happening now". A registration-closed event that has not started gets listed as live.
+- **B2** `countdown()` shows "Live / happening now" whenever the deadline is in the past (`lib/format.ts`), for every source.
+- **B3** The feed can be up to ~25h old (CDN `s-maxage=3600` + `stale-while-revalidate=86400`, plus the 1h memo), and the client never re-checks deadlines, so expired events stay visible.
+- **B4** Dedupe uses only the normalised title. Live data merged different events with the same name ("Hack 2027" Saveetha on Jan 20 vs Devfolio on Feb 18; "Hacksprint 3.0" Dec 28 vs Feb 5). The losing listing and its apply link disappear.
+- **B5** Devpost never sets `country` (64 in-person/hybrid events, 0 with a country), so the country filter hides every Devpost offline event.
+- **B6** Devpost deadlines are forced to 23:59 UTC. The real deadline can be hours off, which also affects the countdown and the calendar link.
+
+Filters and data quality
+- **F1** "Unknown" is treated as "no": Solo only works for Unstop/Devfolio (the only sources with `teamMin`), Beginner only for Devpost, Free entry only for Devfolio/Unstop.
+- **F2** Themes are not normalised across sources (different names for the same theme), and MLH/HackerEarth have none. A theme from the URL that is not in the top-40 list shows a blank select.
+- **F3** Countries mix full names and codes; aliases cover only ~20 codes.
+- **F4** `toUSD()` uses rate 1 for unknown currencies; Devpost prize parsing strips all non-digits, so text with two numbers becomes one big number.
+- **F5** MLH `deadline` is the start date, so sorting by deadline mixes registration deadlines with start dates.
+- **F6** Saved/Applied items vanish once the event ends or if the dedupe winner switches source (id changes).
+
+Caching and reliability
+- **C1** A partial failure (one source down) is cached as long as a full success (1h memo, 1h CDN + 24h stale).
+- **C2** Page-level fetch errors inside an adapter are swallowed (`.catch(() => [])`); the source reports `ok: true` with fewer events.
+- **C3** Devpost is capped at 30 pages (270 events), Unstop at 12, Devfolio at 10, with no signal when the cap is hit.
+
+Frontend, SEO, performance
+- **P1** `/` is a static shell; all content loads after a client fetch. No hackathons in the HTML (SEO, slow first paint).
+- **P2** Google Fonts loaded with `<link>` instead of `next/font`.
+- **P3** No OG image, sitemap or robots.txt.
+- **P4** Countdown does not tick; `en-IN` locale is hardcoded for all dates.
+- **P5** Small: unused `<Suspense>` in `page.tsx`, dead `"__online"` country branch in `applyFilters`, footer grammar for 3+ failed sources, placeholder UA URL in `lib/util.ts`, tablist without tabpanels.
+
+Tooling
+- **T1** No ESLint/Prettier, no CI. (Git repo initialised 2026-12-04.)
+- **T2** Tests cover adapters and `finalize` only; nothing for `filters.ts` or `format.ts`.
+
+## Decisions
+
+Record product decisions here as they are made (date, decision, why).
+
+2026-12-04 (answers to the first audit):
+- **Order:** data bugs first (B*, F*, C*). Then application tracking, then SEO/perf/tooling.
+- **Application tracking is a product feature.** Users should be able to track their applications on the site, not just tick "Applied". Data stays in localStorage for now (no login). Details still to be decided.
+- **Audience: India for now.** Show dates in IST (`Asia/Kolkata`) and amounts in ₹ (with the original currency where it differs).
+- **Closed events are removed.** Once registration has closed, the event leaves the list (server and client both check). No "Live" or "Happening now" for events you can no longer join.
+- **Same event on several platforms:** show one row and let the user pick where to apply (for example "Apply on Devfolio / Unstop").
+- **Unknown values are shown, not hidden.** If a filter field is unknown for an event (solo allowed, beginner, free entry, exact deadline time), keep the event in results with a note telling the user to check on the event page.
+- **Git:** repo initialised on `main`. Commits are authored only by the user's own git identity. Never add a Claude `Co-Authored-By` line or a "Generated with Claude Code" line.
+- **Hosting:** local only for now, not deployed.
