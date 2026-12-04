@@ -1,7 +1,7 @@
 export type Mode = "online" | "in-person" | "hybrid";
 /** open = taking registrations now, upcoming = registrations not open yet. Closed events are dropped. */
 export type Status = "open" | "upcoming";
-export type SourceId = "devpost" | "mlh" | "devfolio" | "unstop" | "hackerearth";
+export type SourceId = "devpost" | "mlh" | "devfolio" | "unstop" | "hackerearth" | "hack2skill";
 
 export interface Hackathon {
   id: string;
@@ -100,4 +100,5 @@ export const SOURCE_NAMES: Record<SourceId, string> = {
   devfolio: "Devfolio",
   unstop: "Unstop",
   hackerearth: "HackerEarth",
+  hack2skill: "Hack2skill",
 };

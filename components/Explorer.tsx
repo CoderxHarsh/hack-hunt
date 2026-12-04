@@ -139,7 +139,7 @@ export default function Explorer() {
               <span className="line"><span>get into.</span></span>
             </h1>
             <p className="hero__lead enter-up" style={{ ["--d" as string]: 0 }}>
-              One list from Devpost, MLH, Devfolio, Unstop and HackerEarth, refreshed every hour. Closed events drop
+              One list from Devpost, MLH, Devfolio, Unstop, HackerEarth and Hack2skill, refreshed every hour. Closed events drop
               out, the nearest deadline comes first, and prizes are shown in rupees.
             </p>
             <label className="search enter-up" style={{ ["--d" as string]: 1 }}>

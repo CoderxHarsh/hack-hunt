@@ -1,6 +1,6 @@
 # HackHunt
 
-Every open hackathon in one list: online and in person, from **Devpost, MLH, Devfolio, Unstop and HackerEarth**, sorted by deadline, with filters and a direct Apply link on each one.
+Every open hackathon in one list: online and in person, from **Devpost, MLH, Devfolio, Unstop, HackerEarth and Hack2skill**, sorted by deadline, with filters and a direct Apply link on each one.
 
 ## Features
 
@@ -52,6 +52,7 @@ Endpoints used (all public, unauthenticated):
 | Unstop | `unstop.com/api/public/opportunity/search-result?opportunity=hackathons&oppstatus=open` |
 | HackerEarth | `hackerearth.com/chrome-extension/events/` |
 | MLH | HTML of `mlh.com/seasons/<season>/events` (parsed with cheerio) |
+| Hack2skill | `hack2skill.com/api/v1/innovator/public/event/list?page=1` (flagship and community events, one page) |
 
 These are unofficial endpoints, so any of them can change. If one breaks, the others still load, and the footer says which source failed. Fix the matching file in `lib/sources/` and add a fixture to `tests/fixtures/`.
 

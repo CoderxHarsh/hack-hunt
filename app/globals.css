@@ -262,6 +262,7 @@ select:focus { border-color: var(--accent); }
 .src-devfolio { background: rgba(122, 140, 255, 0.14); color: #a9b5ff; }
 .src-unstop { background: rgba(80, 220, 160, 0.12); color: #7fe3b8; }
 .src-hackerearth { background: rgba(80, 200, 230, 0.12); color: #86dcef; }
+.src-hack2skill { background: rgba(242, 193, 78, 0.12); color: #f5d488; }
 
 .facts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13.5px; color: var(--ink-2); }
 .facts .mode { font-weight: 500; color: var(--ink); }

@@ -7,6 +7,7 @@ import { normalizeDevfolio } from "../lib/sources/devfolio";
 import { normalizeUnstop } from "../lib/sources/unstop";
 import { normalizeHackerEarth } from "../lib/sources/hackerearth";
 import { parseMlhHtml, parseMlhDate } from "../lib/sources/mlh";
+import { normalizeHack2skill } from "../lib/sources/hack2skill";
 import { eventKey, finalize } from "../lib/aggregate";
 import { hasMark, idsOf, isDegraded, sourcesOf } from "../lib/types";
 import { fetchPaged } from "../lib/util";
@@ -103,6 +104,24 @@ test("hackerearth normalize", () => {
   const [h] = JSON.parse(fx("hackerearth.json")).response.map(normalizeHackerEarth);
   assert.equal(h.status, "open");
   assert.equal(h.endDate, "2027-01-17T17:30:00.000Z");
+});
+
+test("hack2skill normalize", () => {
+  const d = JSON.parse(fx("hack2skill.json")).data;
+  const now = new Date("2026-12-04T10:00:00Z");
+  const all = [...d.flagshipEvents, ...d.communityEvents].map((e: any) => normalizeHack2skill(e, now));
+  const inno = all.find((h) => h.title === "Innodata AI Hackathon")!;
+  assert.equal(inno.mode, "hybrid");
+  assert.equal(inno.deadline, "2026-12-06T10:36:00.000Z");
+  assert.equal(inno.status, "open");
+  assert.equal(inno.teamMax, 4);
+  assert.equal(inno.soloAllowed, true);
+  assert.equal(inno.freeEntry, true);
+  assert.equal(inno.participants, undefined); // Hack2skill hides this count, so do we
+  assert.equal(inno.url, "https://hack2skill.com/event/innodata"); // tracking parameters stripped
+  assert.ok(!all.some((h) => h.url.includes("utm_")));
+  // Most of the listing is past events: finalize drops them.
+  assert.ok(finalize(all, now).length < all.length);
 });
 
 test("mlh dates", () => {

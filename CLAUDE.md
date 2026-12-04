@@ -1,6 +1,6 @@
 # HackHunt — project context
 
-Two pages: `/` lists every open hackathon from Devpost, MLH, Devfolio, Unstop and HackerEarth, sorted by deadline, with filters and a three.js globe hero; `/tracker` is the user's application board (Saved → Registered → Team ready → Submitted → Won / Not selected / Dropped, with notes). Plus a public JSON API. There is no database and no login: data is scraped live from unofficial endpoints and cached; the tracker lives in localStorage.
+Two pages: `/` lists every open hackathon from Devpost, MLH, Devfolio, Unstop, HackerEarth and Hack2skill, sorted by deadline, with filters and a three.js globe hero; `/tracker` is the user's application board (Saved → Registered → Team ready → Submitted → Won / Not selected / Dropped, with notes). Plus a public JSON API. There is no database and no login: data is scraped live from unofficial endpoints and cached; the tracker lives in localStorage.
 
 The owner writes in Hinglish. Reply in Hinglish unless asked otherwise.
 
@@ -68,6 +68,7 @@ tests/fixtures/*               saved real API responses (JSON) and an MLH HTML s
 | Unstop | `end_regn_dt` (fallback `end_date`) | `regn_open` | prizes summed per currency, INR shown as ₹ |
 | HackerEarth | event end | `ONGOING` → open | usually only 1–2 hackathons |
 | MLH | event **start** date (no registration deadline exists) | always `upcoming` | HTML scrape, year from season heading. Countries are 2-letter codes |
+| Hack2skill | `registrationEnd` | `upcoming` until `registrationStart` | One endpoint, no pagination. Company-sponsored "flagship" + college "community" events. No organiser, location, prize or event dates. Bootcamps/workshops/webinars filtered out by title. Registration count only when not `isHidden` |
 
 - `prizeUSD` is only for sorting and the "cash prize" filter. The FX table in `lib/util.ts` is hardcoded; `toUSD()` returns `undefined` for a currency it has no rate for.
 - Yes/no facts `soloAllowed`, `beginnerFriendly`, `freeEntry`, `hasCashPrize` are tri-state: `undefined` = the platform doesn't say. Adapters must only set `false` when the platform explicitly says no. `applyFilters()` returns `{ sure, unsure }`; unsure rows carry which facts are unknown and the UI shows them under "Might also match" with a "check the event page" note.

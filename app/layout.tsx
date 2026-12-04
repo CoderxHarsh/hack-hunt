@@ -13,7 +13,7 @@ export const metadata: Metadata = {
     template: "%s · HackHunt",
   },
   description:
-    "Online and in-person hackathons from Devpost, MLH, Devfolio, Unstop and HackerEarth, sorted by deadline, with prizes in rupees and a tracker for your applications.",
+    "Online and in-person hackathons from Devpost, MLH, Devfolio, Unstop, HackerEarth and Hack2skill, sorted by deadline, with prizes in rupees and a tracker for your applications.",
   openGraph: {
     title: "HackHunt",
     description: "Every hackathon you can still get into, sorted by deadline. Track your applications from saved to submitted.",

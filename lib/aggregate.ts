@@ -8,6 +8,7 @@ import { fetchDevfolio } from "./sources/devfolio";
 import { fetchUnstop } from "./sources/unstop";
 import { fetchMlh } from "./sources/mlh";
 import { fetchHackerEarth } from "./sources/hackerearth";
+import { fetchHack2skill } from "./sources/hack2skill";
 
 const FETCHERS: Record<SourceId, () => Promise<SourceResult>> = {
   devpost: fetchDevpost,
@@ -15,6 +16,7 @@ const FETCHERS: Record<SourceId, () => Promise<SourceResult>> = {
   devfolio: fetchDevfolio,
   unstop: fetchUnstop,
   hackerearth: fetchHackerEarth,
+  hack2skill: fetchHack2skill,
 };
 
 /** Drop events you can no longer join, remove cross-listed duplicates, sort by deadline. */
