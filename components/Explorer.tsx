@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { FeedResponse, Mode, SourceId, Status } from "@/lib/types";
 import { SOURCE_NAMES, hasMark, idsOf, sourcesOf } from "@/lib/types";
 import { isClosed } from "@/lib/status";
-import { fullDateTime } from "@/lib/format";
+import { fullDateTime, listJoin } from "@/lib/format";
 import {
   DEFAULT_FILTERS,
   applyFilters,
@@ -150,6 +150,7 @@ export default function Explorer() {
     f.modes.length + f.statuses.length + f.sources.length + (f.country ? 1 : 0) + (f.theme ? 1 : 0) +
     (f.within ? 1 : 0) + (f.cashOnly ? 1 : 0) + (f.soloOnly ? 1 : 0) + (f.beginner ? 1 : 0) + (f.hidePaid ? 1 : 0);
   const failed = feed?.sources.filter((s) => !s.ok) ?? [];
+  const partial = feed?.sources.filter((s) => s.ok && s.warnings?.length) ?? [];
 
   return (
     <div className="shell">
@@ -424,9 +425,14 @@ export default function Explorer() {
               <p>
                 Updated {fullDateTime(feed.updatedAt)}.
                 {failed.length > 0 &&
-                  ` ${failed.map((s) => s.name).join(" and ")} didn’t respond this time, so ${
+                  ` ${listJoin(failed.map((s) => s.name))} didn’t respond this time, so ${
                     failed.length > 1 ? "their" : "its"
-                  } events are missing until the next refresh.`}
+                  } events are missing.`}
+                {partial.length > 0 &&
+                  ` Some ${listJoin(partial.map((s) => s.name))} events may be missing (${partial
+                    .map((s) => `${s.name}: ${s.warnings!.join(", ")}`)
+                    .join("; ")}).`}
+                {(failed.length > 0 || partial.length > 0) && " We’ll try again within 10 minutes."}
               </p>
               <p>
                 Saved and applied marks stay in this browser only. Always check eligibility on the event page before

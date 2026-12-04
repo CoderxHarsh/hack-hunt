@@ -1,5 +1,5 @@
-import type { Hackathon, Mode } from "../types";
-import { clean, getJSON, pool } from "../util";
+import type { Hackathon, Mode, SourceResult } from "../types";
+import { clean, fetchPaged, getJSON } from "../util";
 
 const BASE = "https://api.devfolio.co/api/hackathons?filter=application_open";
 const MAX_PAGES = 10;
@@ -37,16 +37,18 @@ export function normalizeDevfolio(h: any): Hackathon {
   };
 }
 
-export async function fetchDevfolio(): Promise<Hackathon[]> {
+export async function fetchDevfolio(): Promise<SourceResult> {
   const first = await getJSON(`${BASE}&page=1`);
-  const pages = Math.min(MAX_PAGES, first.pages ?? 1);
-  const rest = await pool(
-    Array.from({ length: Math.max(0, pages - 1) }, (_, i) => i + 2),
-    4,
-    (p) => getJSON(`${BASE}&page=${p}`).catch(() => ({ result: [] })),
-  );
-  return [first, ...rest]
+  const { responses, warnings } = await fetchPaged({
+    first,
+    totalPages: first.pages ?? 1,
+    max: MAX_PAGES,
+    concurrency: 4,
+    get: (p) => getJSON(`${BASE}&page=${p}`),
+  });
+  const items = responses
     .flatMap((r: any) => r.result ?? [])
     .filter((h: any) => !h.private && (h.type ?? "HACKATHON") === "HACKATHON")
-    .map(normalizeDevfolio);
+    .map((h: any) => normalizeDevfolio(h));
+  return { items, warnings };
 }

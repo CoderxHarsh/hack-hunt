@@ -84,6 +84,11 @@ export function prizeView(h: Hackathon): PrizeView | undefined {
   return { main: `≈ ${inrShort(h.prizeUSD * INR_PER_USD)}`, original: h.prizeText };
 }
 
+/** ["A"] → "A", ["A","B"] → "A and B", ["A","B","C"] → "A, B and C" */
+export function listJoin(items: string[]): string {
+  return items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
 export function compact(n: number): string {
   return n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n);
 }

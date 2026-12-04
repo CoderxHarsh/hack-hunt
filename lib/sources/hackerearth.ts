@@ -1,4 +1,4 @@
-import type { Hackathon } from "../types";
+import type { Hackathon, SourceResult } from "../types";
 import { clean, getJSON } from "../util";
 
 const URL = "https://www.hackerearth.com/chrome-extension/events/";
@@ -29,9 +29,10 @@ export function normalizeHackerEarth(h: any): Hackathon {
   };
 }
 
-export async function fetchHackerEarth(): Promise<Hackathon[]> {
+export async function fetchHackerEarth(): Promise<SourceResult> {
   const data = await getJSON(URL);
-  return (data.response ?? [])
+  const items = (data.response ?? [])
     .filter((h: any) => String(h.url).includes("/hackathon/"))
-    .map(normalizeHackerEarth);
+    .map((h: any) => normalizeHackerEarth(h));
+  return { items, warnings: [] };
 }

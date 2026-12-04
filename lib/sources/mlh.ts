@@ -1,5 +1,5 @@
 import * as cheerio from "cheerio";
-import type { Hackathon, Mode } from "../types";
+import type { Hackathon, Mode, SourceResult } from "../types";
 import { MONTHS, clean, getText } from "../util";
 
 /** MLH seasons run Aug → Jul, so the season named "2027" covers Aug 2026 – Jul 2027. */
@@ -111,12 +111,17 @@ export function parseMlhHtml(html: string, now = new Date()): Hackathon[] {
   return results;
 }
 
-export async function fetchMlh(): Promise<Hackathon[]> {
+export async function fetchMlh(): Promise<SourceResult> {
   const season = currentSeason();
   const urls = [`https://www.mlh.com/seasons/${season}/events`];
   // Near the season boundary also look at next season's list.
   if (new Date().getUTCMonth() >= 4 && new Date().getUTCMonth() <= 7) urls.push(`https://www.mlh.com/seasons/${season + 1}/events`);
   const pages = await Promise.all(urls.map((u) => getText(u).catch(() => "")));
   if (!pages.some(Boolean)) throw new Error("MLH page unavailable");
-  return pages.flatMap((html) => parseMlhHtml(html));
+  const items = pages.flatMap((html) => parseMlhHtml(html));
+  const warnings: string[] = [];
+  if (pages.some((p) => !p)) warnings.push(`${pages.filter((p) => !p).length} of ${pages.length} season pages didn’t load`);
+  // The page loaded but nothing parsed: the HTML layout probably changed.
+  if (!items.length) warnings.push("the events page loaded but no events could be read from it");
+  return { items, warnings };
 }

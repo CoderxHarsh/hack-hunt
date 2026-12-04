@@ -1,5 +1,5 @@
-import type { FeedResponse, Hackathon, SourceId, SourceReport } from "./types";
-import { SOURCE_NAMES, sourcesOf } from "./types";
+import type { FeedResponse, Hackathon, SourceId, SourceReport, SourceResult } from "./types";
+import { SOURCE_NAMES, isDegraded, sourcesOf } from "./types";
 import { titleKey } from "./util";
 import { isClosed } from "./status";
 import { inferCountry, normalizeCountry } from "./geo";
@@ -9,7 +9,7 @@ import { fetchUnstop } from "./sources/unstop";
 import { fetchMlh } from "./sources/mlh";
 import { fetchHackerEarth } from "./sources/hackerearth";
 
-const FETCHERS: Record<SourceId, () => Promise<Hackathon[]>> = {
+const FETCHERS: Record<SourceId, () => Promise<SourceResult>> = {
   devpost: fetchDevpost,
   mlh: fetchMlh,
   devfolio: fetchDevfolio,
@@ -116,8 +116,9 @@ export async function buildFeed(): Promise<FeedResponse> {
   settled.forEach((r, i) => {
     const id = ids[i];
     if (r.status === "fulfilled") {
-      all.push(...r.value);
-      sources.push({ id, name: SOURCE_NAMES[id], ok: true, count: r.value.length });
+      all.push(...r.value.items);
+      const { warnings } = r.value;
+      sources.push({ id, name: SOURCE_NAMES[id], ok: true, count: r.value.items.length, ...(warnings.length ? { warnings } : {}) });
     } else {
       sources.push({ id, name: SOURCE_NAMES[id], ok: false, count: 0, error: String(r.reason?.message ?? r.reason) });
     }
@@ -130,10 +131,13 @@ export async function buildFeed(): Promise<FeedResponse> {
 // Simple in-memory cache per server instance (the CDN cache in the route does the heavy lifting).
 let memo: { at: number; data: FeedResponse } | null = null;
 let inflight: Promise<FeedResponse> | null = null;
-const TTL = 60 * 60 * 1000;
+/** A complete feed is kept for an hour; one with a failed or partial source only for 10 minutes, so it heals fast. */
+export const FULL_TTL_S = 60 * 60;
+export const DEGRADED_TTL_S = 10 * 60;
+const ttlMs = (feed: FeedResponse) => (isDegraded(feed) ? DEGRADED_TTL_S : FULL_TTL_S) * 1000;
 
 export async function getFeed(): Promise<FeedResponse> {
-  if (memo && Date.now() - memo.at < TTL) return memo.data;
+  if (memo && Date.now() - memo.at < ttlMs(memo.data)) return memo.data;
   if (!inflight) {
     inflight = buildFeed()
       .then((data) => {

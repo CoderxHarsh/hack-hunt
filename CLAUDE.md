@@ -30,7 +30,7 @@ There is no ESLint, Prettier or CI yet. Git repo on `main` (see Decisions for co
 ```
 app/layout.tsx                 metadata, fonts, inline SVG favicon
 app/page.tsx                   renders <Explorer/> (the page is static; all data is fetched on the client)
-app/api/hackathons/route.ts    GET → FeedResponse. force-dynamic, CDN cache s-maxage=3600 + swr=3600, CORS *
+app/api/hackathons/route.ts    GET → FeedResponse. force-dynamic, CORS *. CDN cache 1h (+1h stale) when complete, 10 min when a source failed/partial (`isDegraded`)
 lib/geo.ts                     country codes/aliases + inferring a country from free-text locations
 lib/status.ts                  closesAt()/isClosed(), shared by server and client
 lib/types.ts                   Hackathon, FeedResponse, SourceReport, SOURCE_NAMES
@@ -70,7 +70,7 @@ tests/fixtures/*               saved real API responses (JSON) and an MLH HTML s
 ## Adding or fixing a source
 
 1. Put a fresh real response in `tests/fixtures/`.
-2. Keep parsing in a pure exported function so `tests/run.ts` can test it without network.
+2. Keep parsing in a pure exported function so `tests/run.ts` can test it without network. `fetchX()` returns `SourceResult` (`{ items, warnings }`); use `fetchPaged()` (`lib/util.ts`) for paginated APIs so failed pages and the page cap end up in `warnings`. Only throw when nothing at all could be read.
 3. Add the fetcher to `FETCHERS` (`lib/aggregate.ts`) and the id to `SourceId` / `SOURCE_NAMES` (`lib/types.ts`), and to `lib/mock.ts`.
 4. Run `npm test` and `npx tsc --noEmit`.
 
@@ -95,9 +95,9 @@ Filters and data quality
 - **F6** Saved/Applied items vanish once the event ends (to fix in the Phase 2 tracker). ✅ Fixed: marks no longer get lost when the main listing switches source.
 
 Caching and reliability
-- **C1** A partial failure (one source down) is cached as long as a full success (1h memo, 1h CDN + 24h stale).
-- **C2** Page-level fetch errors inside an adapter are swallowed (`.catch(() => [])`); the source reports `ok: true` with fewer events.
-- **C3** Devpost is capped at 30 pages (270 events), Unstop at 12, Devfolio at 10, with no signal when the cap is hit.
+- ✅ **C1** A partial failure (one source down) is cached as long as a full success (1h memo, 1h CDN + 24h stale).
+- ✅ **C2** Page-level fetch errors inside an adapter are swallowed (`.catch(() => [])`); the source reports `ok: true` with fewer events.
+- ✅ **C3** Devpost is capped at 30 pages (270 events), Unstop at 12, Devfolio at 10, with no signal when the cap is hit.
 
 Frontend, SEO, performance
 - **P1** `/` is a static shell; all content loads after a client fetch. No hackathons in the HTML (SEO, slow first paint).

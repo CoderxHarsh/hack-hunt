@@ -1,5 +1,5 @@
-import type { Hackathon, Mode } from "../types";
-import { MONTHS, clean, getJSON, pool, stripHtml, toUSD } from "../util";
+import type { Hackathon, Mode, SourceResult } from "../types";
+import { MONTHS, clean, fetchPaged, getJSON, stripHtml, toUSD } from "../util";
 
 const BASE = "https://devpost.com/api/hackathons?status[]=upcoming&status[]=open";
 const MAX_PAGES = 30;
@@ -112,15 +112,17 @@ export function normalizeDevpost(h: any, fetchedAt: Date = new Date()): Hackatho
   };
 }
 
-export async function fetchDevpost(): Promise<Hackathon[]> {
+export async function fetchDevpost(): Promise<SourceResult> {
   const fetchedAt = new Date();
   const first = await getJSON(`${BASE}&page=1`);
   const perPage = first.meta?.per_page || 9;
-  const pages = Math.min(MAX_PAGES, Math.ceil((first.meta?.total_count ?? 0) / perPage));
-  const rest = await pool(
-    Array.from({ length: Math.max(0, pages - 1) }, (_, i) => i + 2),
-    6,
-    (p) => getJSON(`${BASE}&page=${p}`).catch(() => ({ hackathons: [] })),
-  );
-  return [first, ...rest].flatMap((r: any) => r.hackathons ?? []).map((h: any) => normalizeDevpost(h, fetchedAt));
+  const { responses, warnings } = await fetchPaged({
+    first,
+    totalPages: Math.ceil((first.meta?.total_count ?? 0) / perPage),
+    max: MAX_PAGES,
+    concurrency: 6,
+    get: (p) => getJSON(`${BASE}&page=${p}`),
+  });
+  const items = responses.flatMap((r: any) => r.hackathons ?? []).map((h: any) => normalizeDevpost(h, fetchedAt));
+  return { items, warnings };
 }

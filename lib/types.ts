@@ -53,12 +53,25 @@ export interface Alternate {
   url: string;
 }
 
+/** What every adapter's fetchX() returns. */
+export interface SourceResult {
+  items: Hackathon[];
+  /** Non-fatal problems, e.g. "2 of 18 pages didn't load". Non-empty = the source is incomplete. */
+  warnings: string[];
+}
+
 export interface SourceReport {
   id: SourceId;
   name: string;
   ok: boolean;
   count: number;
   error?: string;
+  warnings?: string[];
+}
+
+/** A source failed or came back incomplete: cache for minutes, not an hour, and say so in the footer. */
+export function isDegraded(feed: FeedResponse): boolean {
+  return feed.sources.some((s) => !s.ok || (s.warnings?.length ?? 0) > 0);
 }
 
 export interface FeedResponse {

@@ -8,9 +8,10 @@ import { normalizeUnstop } from "../lib/sources/unstop";
 import { normalizeHackerEarth } from "../lib/sources/hackerearth";
 import { parseMlhHtml, parseMlhDate } from "../lib/sources/mlh";
 import { eventKey, finalize } from "../lib/aggregate";
-import { hasMark, idsOf, sourcesOf } from "../lib/types";
+import { hasMark, idsOf, isDegraded, sourcesOf } from "../lib/types";
+import { fetchPaged } from "../lib/util";
 import { isClosed } from "../lib/status";
-import { countdown, dateRange, fullDateTime, inrShort, prizeView, shortDate } from "../lib/format";
+import { countdown, dateRange, fullDateTime, inrShort, listJoin, prizeView, shortDate } from "../lib/format";
 import { DEFAULT_FILTERS, applyFilters, filtersFromQuery } from "../lib/filters";
 
 const fx = (f: string) => readFileSync(join(__dirname, "fixtures", f), "utf8");
@@ -285,4 +286,41 @@ test("dates in IST", () => {
   assert.equal(dateRange(h), "30 Dec – 1 Jan 2027");
 });
 
-console.log(`\n${passed} tests passed`);
+async function testAsync(name: string, fn: () => Promise<void>) {
+  try {
+    await fn();
+    passed++;
+    console.log("  ok  ", name);
+  } catch (e) {
+    console.error("  FAIL", name, "\n", e);
+    process.exitCode = 1;
+  }
+}
+
+test("degraded feeds and footer wording", () => {
+  const ok = { id: "devpost" as const, name: "Devpost", ok: true, count: 1 };
+  assert.equal(isDegraded({ updatedAt: "", hackathons: [], sources: [ok] }), false);
+  assert.equal(isDegraded({ updatedAt: "", hackathons: [], sources: [ok, { ...ok, warnings: ["1 of 9 pages didn’t load"] }] }), true);
+  assert.equal(isDegraded({ updatedAt: "", hackathons: [], sources: [{ ...ok, ok: false }] }), true);
+  assert.equal(listJoin(["MLH"]), "MLH");
+  assert.equal(listJoin(["MLH", "Unstop"]), "MLH and Unstop");
+  assert.equal(listJoin(["MLH", "Unstop", "Devpost"]), "MLH, Unstop and Devpost");
+});
+
+(async () => {
+  await testAsync("paged fetch reports failed pages and the page cap", async () => {
+    const asked: number[] = [];
+    const get = async (p: number) => {
+      asked.push(p);
+      if (p === 3) throw new Error("HTTP 502");
+      return { page: p };
+    };
+    const r = await fetchPaged({ first: { page: 1 }, totalPages: 40, max: 5, concurrency: 2, get });
+    assert.deepEqual(asked.sort((a, b) => a - b), [2, 3, 4, 5]);
+    assert.deepEqual(r.responses.map((x) => x.page), [1, 2, 4, 5]);
+    assert.deepEqual(r.warnings, ["1 of 5 pages didn’t load", "only the first 5 of 40 pages were read"]);
+    const clean = await fetchPaged({ first: { page: 1 }, totalPages: 1, max: 5, concurrency: 2, get });
+    assert.deepEqual(clean, { responses: [{ page: 1 }], warnings: [] });
+  });
+  console.log(`\n${passed} tests passed`);
+})();

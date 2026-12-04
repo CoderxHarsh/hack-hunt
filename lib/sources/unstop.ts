@@ -1,5 +1,5 @@
-import type { Hackathon, Mode } from "../types";
-import { clean, getJSON, pool, toUSD } from "../util";
+import type { Hackathon, Mode, SourceResult } from "../types";
+import { clean, fetchPaged, getJSON, toUSD } from "../util";
 
 const BASE = "https://unstop.com/api/public/opportunity/search-result?opportunity=hackathons&oppstatus=open&per_page=30";
 const MAX_PAGES = 12;
@@ -55,13 +55,14 @@ export function normalizeUnstop(h: any): Hackathon {
   };
 }
 
-export async function fetchUnstop(): Promise<Hackathon[]> {
+export async function fetchUnstop(): Promise<SourceResult> {
   const first = await getJSON(`${BASE}&page=1`);
-  const pages = Math.min(MAX_PAGES, first.data?.last_page ?? 1);
-  const rest = await pool(
-    Array.from({ length: Math.max(0, pages - 1) }, (_, i) => i + 2),
-    4,
-    (p) => getJSON(`${BASE}&page=${p}`).catch(() => ({ data: { data: [] } })),
-  );
-  return [first, ...rest].flatMap((r: any) => r.data?.data ?? []).map(normalizeUnstop);
+  const { responses, warnings } = await fetchPaged({
+    first,
+    totalPages: first.data?.last_page ?? 1,
+    max: MAX_PAGES,
+    concurrency: 4,
+    get: (p) => getJSON(`${BASE}&page=${p}`),
+  });
+  return { items: responses.flatMap((r: any) => r.data?.data ?? []).map((h: any) => normalizeUnstop(h)), warnings };
 }

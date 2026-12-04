@@ -37,6 +37,31 @@ export async function pool<T, R>(items: T[], limit: number, fn: (item: T) => Pro
   return out;
 }
 
+/**
+ * Reads pages 2..N of a paginated API (page 1 is passed in), capped at `max`. A failed page doesn't fail the
+ * source, but it is reported in `warnings`, as is hitting the cap, so the feed can say it is incomplete.
+ */
+export async function fetchPaged<R>(opts: {
+  first: R;
+  totalPages: number;
+  max: number;
+  concurrency: number;
+  get: (page: number) => Promise<R>;
+}): Promise<{ responses: R[]; warnings: string[] }> {
+  const { first, totalPages, max, concurrency, get } = opts;
+  const pages = Math.max(1, Math.min(max, totalPages || 1));
+  const rest = await pool(
+    Array.from({ length: pages - 1 }, (_, i) => i + 2),
+    concurrency,
+    (p) => get(p).then((r) => ({ ok: true as const, r }), () => ({ ok: false as const })),
+  );
+  const failed = rest.filter((x) => !x.ok).length;
+  const warnings: string[] = [];
+  if (failed) warnings.push(`${failed} of ${pages} pages didn’t load`);
+  if (totalPages > max) warnings.push(`only the first ${max} of ${totalPages} pages were read`);
+  return { responses: [first, ...rest.flatMap((x) => (x.ok ? [x.r] : []))], warnings };
+}
+
 export const MONTHS: Record<string, number> = {
   jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
   jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
