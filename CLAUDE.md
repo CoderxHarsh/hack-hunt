@@ -24,7 +24,7 @@ There is no ESLint, Prettier or CI yet. Git repo on `main` (see Decisions for co
 - Plain CSS in `app/globals.css` (no Tailwind). Geist + Geist Mono via `next/font/google` (self-hosted) in `app/layout.tsx`
 - `three` for the hero globe only, loaded with `next/dynamic` (`ssr: false`) so it never blocks the list
 - Tests: a small hand-written runner in `tests/run.ts` (no Jest/Vitest)
-- Deploy target: Vercel (see README)
+- Deployed on Vercel: https://hack-hunt-nine.vercel.app/ from GitHub `CoderxHarsh/hack-hunt` (public), branch `main`. Every push to `main` redeploys.
 
 ## Layout
 
@@ -115,7 +115,7 @@ Frontend, SEO, performance
 - ✅ **P2** Google Fonts loaded with `<link>` instead of `next/font`.
 - **P3** No OG image, sitemap or robots.txt.
 - ✅ **P4** Countdown does not tick; `en-IN` locale is hardcoded for all dates. (Countdown ticks every minute; IST is now deliberate, see Decisions.)
-- **P5** Small: placeholder UA URL in `lib/util.ts` (needs the real site URL once deployed). Done: unused `<Suspense>`, dead `"__online"` branch, footer grammar, tablist.
+- ✅ **P5** Small: unused `<Suspense>`, dead `"__online"` branch, footer grammar, tablist, placeholder UA URL in `lib/util.ts`.
 
 Tooling
 - **T1** No ESLint/Prettier, no CI. (Git repo initialised 2026-12-04.)
@@ -160,7 +160,7 @@ Record product decisions here as they are made (date, decision, why).
 - **Same event on several platforms:** show one row and let the user pick where to apply (for example "Apply on Devfolio / Unstop").
 - **Unknown values are shown, not hidden.** If a filter field is unknown for an event (solo allowed, beginner, free entry, exact deadline time), keep the event in results with a note telling the user to check on the event page.
 - **Git:** repo initialised on `main`. Commits are authored only by the user's own git identity. Never add a Claude `Co-Authored-By` line or a "Generated with Claude Code" line.
-- **Hosting:** local only for now, not deployed.
+- **Hosting:** local only for now, not deployed. (Superseded: see the 2026-12-04 deploy entry below.)
 
 2026-12-04 (tracker and polish):
 - **Tracker:** full stages (Saved, Registered, Team ready, Submitted, then Won / Not selected / Dropped), notes on every event, its own page `/tracker`. Reminders were not asked for, so none (the row's Google Calendar button covers deadlines).
@@ -168,3 +168,4 @@ Record product decisions here as they are made (date, decision, why).
 - **UI:** polish with three.js and motion, inspired by motion-design sites. Done as a dark theme with a data-driven globe (real events as points).
 - **Deploy:** the owner deploys it themselves after the polish.
 - **Design gate:** the skill's finish gate ended `GATE: OPEN 39`; the open FAILs are landing-page structure rules (one section per screen, exact-height hero, `.wrap`, equal row heights) and checker false positives (three.js library shaders, CSS entrance instead of the kit's script). The owner chose to ship as is. Don't restructure the list page to satisfy them.
+- **Deployed** 2026-12-04 to https://hack-hunt-nine.vercel.app/ (Vercel, from the public GitHub repo `CoderxHarsh/hack-hunt`). All five sources load from Vercel's servers.

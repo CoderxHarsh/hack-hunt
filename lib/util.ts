@@ -1,7 +1,8 @@
 import { INR_PER_USD } from "./format";
 
+// Names the site in every request so platforms can see who is reading their listings.
 export const UA =
-  "Mozilla/5.0 (compatible; HackHunt/1.0; +https://github.com/) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36";
+  "Mozilla/5.0 (compatible; HackHunt/1.0; +https://hack-hunt-nine.vercel.app/) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36";
 
 export async function getJSON<T = any>(url: string, timeoutMs = 15000): Promise<T> {
   const res = await fetch(url, {
