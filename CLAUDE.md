@@ -167,3 +167,4 @@ Record product decisions here as they are made (date, decision, why).
 - **Tracker backup:** export/import JSON, because localStorage is the only copy. Import merges; the newer copy of an event wins.
 - **UI:** polish with three.js and motion, inspired by motion-design sites. Done as a dark theme with a data-driven globe (real events as points).
 - **Deploy:** the owner deploys it themselves after the polish.
+- **Design gate:** the skill's finish gate ended `GATE: OPEN 39`; the open FAILs are landing-page structure rules (one section per screen, exact-height hero, `.wrap`, equal row heights) and checker false positives (three.js library shaders, CSS entrance instead of the kit's script). The owner chose to ship as is. Don't restructure the list page to satisfy them.
