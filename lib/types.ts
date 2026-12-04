@@ -23,6 +23,8 @@ export interface Hackathon {
   allDay?: boolean;
   status: Status;
   prizeText?: string;
+  /** ISO code of the currency in prizeText (e.g. "INR", "USD"), when known. */
+  prizeCurrency?: string;
   /** Rough USD value, only used for sorting and the "cash prize" filter */
   prizeUSD?: number;
   themes: string[];

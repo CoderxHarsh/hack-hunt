@@ -1,3 +1,5 @@
+import { INR_PER_USD } from "./format";
+
 export const UA =
   "Mozilla/5.0 (compatible; HackHunt/1.0; +https://github.com/) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36";
 
@@ -42,7 +44,7 @@ export const MONTHS: Record<string, number> = {
 
 /** Rough conversion to USD for sorting only. */
 const RATES: Record<string, number> = {
-  USD: 1, CAD: 0.72, AUD: 0.65, GBP: 1.27, EUR: 1.08, INR: 1 / 84, SGD: 0.74, JPY: 1 / 150, USDT: 1, USDC: 1,
+  USD: 1, CAD: 0.72, AUD: 0.65, GBP: 1.27, EUR: 1.08, INR: 1 / INR_PER_USD, SGD: 0.74, JPY: 1 / 150, USDT: 1, USDC: 1,
 };
 /** undefined for a currency we have no rate for (never guess 1:1, that put ₩/¥ prizes at the top). */
 export function toUSD(amount: number, currency: string): number | undefined {

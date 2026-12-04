@@ -92,9 +92,14 @@ export function mergeDuplicates(list: Hackathon[]): Hackathon[] {
       const from = others.find((o) => o[k] !== undefined);
       if (from) merged[k] = from[k];
     };
-    (["organizer", "tagline", "image", "startDate", "endDate", "country", "prizeText", "prizeUSD",
+    (["organizer", "tagline", "image", "startDate", "endDate", "country",
       "teamMin", "teamMax", "participants", "soloAllowed", "beginnerFriendly", "freeEntry", "hasCashPrize"] as const)
       .forEach(fill);
+    // Prize fields travel together, so a "$" text never gets paired with another listing's currency.
+    if (!merged.prizeText) {
+      const p = others.find((o) => o.prizeText);
+      if (p) Object.assign(merged, { prizeText: p.prizeText, prizeUSD: p.prizeUSD, prizeCurrency: p.prizeCurrency });
+    }
     if (merged.mode !== "online" && !merged.location) merged.location = others.find((o) => o.location)?.location;
     merged.themes = [...new Set(g.flatMap((h) => h.themes))];
     merged.tags = [...new Set(g.flatMap((h) => h.tags))];

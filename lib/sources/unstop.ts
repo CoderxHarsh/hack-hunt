@@ -42,6 +42,7 @@ export function normalizeUnstop(h: any): Hackathon {
     status: h.regn_open ? "open" : "upcoming",
     prizeText: cashINR > 0 ? formatINR(cashINR) : prizeUSD > 0 ? `$${prizeUSD.toLocaleString()}` : undefined,
     prizeUSD: prizeUSD || undefined,
+    prizeCurrency: cashINR > 0 ? "INR" : prizeUSD > 0 ? "USD" : undefined,
     themes: (h.workfunction ?? []).map((w: any) => w.name).filter(Boolean),
     tags,
     teamMin: reg.min_team_size ?? undefined,

@@ -10,7 +10,7 @@ import { parseMlhHtml, parseMlhDate } from "../lib/sources/mlh";
 import { eventKey, finalize } from "../lib/aggregate";
 import { hasMark, idsOf, sourcesOf } from "../lib/types";
 import { isClosed } from "../lib/status";
-import { countdown } from "../lib/format";
+import { countdown, dateRange, fullDateTime, inrShort, prizeView, shortDate } from "../lib/format";
 import { DEFAULT_FILTERS, applyFilters, filtersFromQuery } from "../lib/filters";
 
 const fx = (f: string) => readFileSync(join(__dirname, "fixtures", f), "utf8");
@@ -260,6 +260,29 @@ test("unknown is shown as 'might match', no is dropped", () => {
   const c = applyFilters([inPerson, online, india], { ...DEFAULT_FILTERS, country: "India" }, marks, now);
   assert.deepEqual(c.sure.map((h) => h.id), ["in"]);
   assert.deepEqual(c.unsure.map((u) => u.h.id), ["ip"]);
+});
+
+test("prizes shown in rupees, original kept", () => {
+  assert.equal(inrShort(50000), "₹50,000");
+  assert.equal(inrShort(840000), "₹8.4 lakh");
+  assert.equal(inrShort(8400000), "₹84 lakh");
+  assert.equal(inrShort(12000000), "₹1.2 crore");
+  const [kiro, , , sussex, stan] = devpost();
+  assert.deepEqual(prizeView(kiro), { main: "≈ ₹84 lakh", original: "$100,000" });
+  assert.equal(prizeView(stan)!.original, "$CAD 23,000");
+  assert.equal(prizeView(sussex), undefined); // £0
+  const [u] = JSON.parse(fx("unstop.json")).data.data.map(normalizeUnstop);
+  assert.deepEqual(prizeView(u), { main: "₹1,00,000" }); // already rupees, no "≈"
+});
+
+test("dates in IST", () => {
+  // 20:00 UTC on 31 Dec is already 1 Jan in India.
+  assert.equal(fullDateTime("2026-12-31T20:00:00Z"), "1 Jan 2027, 1:30 am IST");
+  assert.equal(shortDate("2026-12-31T20:00:00Z"), "1 Jan");
+  // Calendar-only dates stay on their day.
+  assert.equal(shortDate("2026-12-31T00:00:00Z", true), "31 Dec");
+  const h = { startDate: "2026-12-30T10:00:00Z", endDate: "2026-12-31T20:00:00Z" } as any;
+  assert.equal(dateRange(h), "30 Dec – 1 Jan 2027");
 });
 
 console.log(`\n${passed} tests passed`);

@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { FeedResponse, Mode, SourceId, Status } from "@/lib/types";
 import { SOURCE_NAMES, hasMark, idsOf, sourcesOf } from "@/lib/types";
 import { isClosed } from "@/lib/status";
+import { fullDateTime } from "@/lib/format";
 import {
   DEFAULT_FILTERS,
   applyFilters,
@@ -421,7 +422,7 @@ export default function Explorer() {
           {feed && (
             <footer className="foot">
               <p>
-                Updated {new Date(feed.updatedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}.
+                Updated {fullDateTime(feed.updatedAt)}.
                 {failed.length > 0 &&
                   ` ${failed.map((s) => s.name).join(" and ")} didn’t respond this time, so ${
                     failed.length > 1 ? "their" : "its"

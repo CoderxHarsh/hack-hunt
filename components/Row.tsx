@@ -3,7 +3,7 @@
 import { Fragment, useState } from "react";
 import type { Hackathon, SourceId } from "@/lib/types";
 import { SOURCE_NAMES, sourcesOf } from "@/lib/types";
-import { calendarUrl, compact, countdown, dateRange, teamLabel } from "@/lib/format";
+import { calendarUrl, compact, countdown, dateRange, fullDateTime, prizeView, teamLabel } from "@/lib/format";
 import type { Unknown } from "@/lib/filters";
 
 const MODE_LABEL = { online: "Online", "in-person": "In person", hybrid: "Hybrid" } as const;
@@ -54,6 +54,7 @@ export default function Row({
     ...h.tags,
   ].slice(0, 3);
   const alts = h.alternates ?? [];
+  const prize = prizeView(h);
 
   return (
     <li className={`row ${applied ? "is-applied" : ""}`}>
@@ -63,7 +64,7 @@ export default function Row({
           h.deadlineApprox
             ? "The platform doesn’t publish the exact deadline time. Check the event page."
             : h.deadline
-              ? new Date(h.deadline).toLocaleString("en-IN")
+              ? `Deadline: ${fullDateTime(h.deadline)}`
               : undefined
         }
       >
@@ -124,7 +125,16 @@ export default function Row({
         )}
       </div>
 
-      <div className="prize">{h.prizeText ? <strong>{h.prizeText}</strong> : <span className="none">No cash prize listed</span>}</div>
+      <div className="prize">
+        {prize ? (
+          <>
+            <strong>{prize.main}</strong>
+            {prize.original && <span className="orig">{prize.original}</span>}
+          </>
+        ) : (
+          <span className="none">{h.hasCashPrize === false ? "No cash prize" : "Prize not listed"}</span>
+        )}
+      </div>
 
       <div className="actions">
         <a className="apply" href={h.url} target="_blank" rel="noopener noreferrer">

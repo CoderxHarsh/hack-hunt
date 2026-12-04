@@ -99,6 +99,7 @@ export function normalizeDevpost(h: any, fetchedAt: Date = new Date()): Hackatho
     allDay: true,
     status: h.open_state === "open" ? "open" : "upcoming",
     prizeText: prize.amount ? prize.text : undefined,
+    prizeCurrency: prize.amount ? prize.currency : undefined,
     prizeUSD: prize.usd,
     // "£0" means no cash; a missing amount means we don't know.
     hasCashPrize: prize.amount !== undefined ? prize.amount > 0 : undefined,

@@ -60,6 +60,7 @@ tests/fixtures/*               saved real API responses (JSON) and an MLH HTML s
 
 - `prizeUSD` is only for sorting and the "cash prize" filter. The FX table in `lib/util.ts` is hardcoded; `toUSD()` returns `undefined` for a currency it has no rate for.
 - Yes/no facts `soloAllowed`, `beginnerFriendly`, `freeEntry`, `hasCashPrize` are tri-state: `undefined` = the platform doesn't say. Adapters must only set `false` when the platform explicitly says no. `applyFilters()` returns `{ sure, unsure }`; unsure rows carry which facts are unknown and the UI shows them under "Might also match" with a "check the event page" note.
+- India defaults live in `lib/format.ts`: `TIME_ZONE = "Asia/Kolkata"` for every real timestamp (calendar-only `allDay` dates stay in UTC so the day doesn't shift), `fullDateTime()` adds "IST". Prizes render through `prizeView()`: rupees as given, anything else as "≈ ₹X lakh/crore" with the original below, using `INR_PER_USD`. `prizeText` / `prizeUSD` / `prizeCurrency` always come from the same listing.
 - Countries: `finalize()` runs `normalizeCountry()` / `inferCountry()` (`lib/geo.ts`) so every event has one spelling ("India", never "IN"). Add new places to the right tier in `geo.ts` (country > region > city); leave ambiguous names out.
 - Cross-listed events: `mergeDuplicates()` (`lib/aggregate.ts`) groups listings whose `eventKey()` (title without a trailing year) matches **and** any of their dates are within 10 days. The richest listing (not MLH if possible) is the main row, its empty fields are filled from the others, and the others go in `alternates`. Always use `sourcesOf(h)` / `idsOf(h)` / `hasMark()` (`lib/types.ts`) rather than `h.source` / `h.id` when filtering by platform or checking marks.
 - `finalize()` is shared by the live feed, mock feed and tests. It drops every event where `isClosed()` (`lib/status.ts`) is true: deadline, else end date, in the past.
@@ -102,7 +103,7 @@ Frontend, SEO, performance
 - **P1** `/` is a static shell; all content loads after a client fetch. No hackathons in the HTML (SEO, slow first paint).
 - **P2** Google Fonts loaded with `<link>` instead of `next/font`.
 - **P3** No OG image, sitemap or robots.txt.
-- **P4** Countdown does not tick; `en-IN` locale is hardcoded for all dates.
+- ✅ **P4** Countdown does not tick; `en-IN` locale is hardcoded for all dates. (Countdown ticks every minute; IST is now deliberate, see Decisions.)
 - **P5** Small: unused `<Suspense>` in `page.tsx`, dead `"__online"` country branch in `applyFilters`, footer grammar for 3+ failed sources, placeholder UA URL in `lib/util.ts`, tablist without tabpanels.
 
 Tooling
