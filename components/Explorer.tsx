@@ -1,8 +1,9 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import type { FeedResponse, Mode, SourceId, Status } from "@/lib/types";
-import { SOURCE_NAMES, hasMark, idsOf, sourcesOf } from "@/lib/types";
+import { SOURCE_NAMES, sourcesOf } from "@/lib/types";
 import { isClosed } from "@/lib/status";
 import { fullDateTime, listJoin } from "@/lib/format";
 import {
@@ -15,7 +16,15 @@ import {
   type SortKey,
   type Unknown,
 } from "@/lib/filters";
+import { findItem, migrateLegacy, refreshFromFeed, track, untrack } from "@/lib/tracker";
 import Row from "./Row";
+import { clearLegacy, readLegacy, useTracker } from "./useTracker";
+import { useNow } from "./useNow";
+import CountUp from "./CountUp";
+import { globePoints } from "./globe/points";
+
+// three.js is ~150 kB gzipped: load it after the list, and never on the server.
+const Globe = dynamic(() => import("./globe/Globe"), { ssr: false, loading: () => <div className="globe" /> });
 
 const PAGE = 40;
 const MODES: { id: Mode; label: string }[] = [
@@ -40,47 +49,6 @@ const WITHIN = [
   { v: 30, label: "Next 30 days" },
 ];
 
-function useStoredSet(key: string) {
-  const [set, setSet] = useState<Set<string>>(new Set());
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(key);
-      if (raw) setSet(new Set(JSON.parse(raw)));
-    } catch {}
-  }, [key]);
-  /** ids = every id of one event (main + alternates). Marked under any of them → unmark all; else mark the main id. */
-  const toggle = useCallback(
-    (ids: string[]) =>
-      setSet((prev) => {
-        const next = new Set(prev);
-        if (ids.some((id) => next.has(id))) ids.forEach((id) => next.delete(id));
-        else next.add(ids[0]);
-        try {
-          localStorage.setItem(key, JSON.stringify([...next]));
-        } catch {}
-        return next;
-      }),
-    [key],
-  );
-  return [set, toggle] as const;
-}
-
-/** Current time, refreshed every minute and when the tab comes back, so countdowns tick and closed events drop out. */
-function useNow(intervalMs = 60_000) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const tick = () => setNow(Date.now());
-    const id = setInterval(tick, intervalMs);
-    const onVisible = () => document.visibilityState === "visible" && tick();
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      clearInterval(id);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [intervalMs]);
-  return now;
-}
-
 function toggleIn<T>(list: T[], v: T): T[] {
   return list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
 }
@@ -92,8 +60,7 @@ export default function Explorer() {
   const [ready, setReady] = useState(false);
   const [shown, setShown] = useState(PAGE);
   const [panelOpen, setPanelOpen] = useState(false);
-  const [saved, toggleSaved] = useStoredSet("hh:saved");
-  const [applied, toggleApplied] = useStoredSet("hh:applied");
+  const [tracker, updateTracker] = useTracker();
 
   const load = useCallback(() => {
     setError(null);
@@ -116,12 +83,20 @@ export default function Explorer() {
     setShown(PAGE);
   }, [f, ready]);
 
+  // Keep tracked events' details fresh, and move marks from the old Saved/Applied lists into the tracker once.
+  useEffect(() => {
+    if (!feed) return;
+    const legacy = readLegacy();
+    updateTracker((s) => refreshFromFeed(legacy ? migrateLegacy(s, legacy, feed.hackathons) : s, feed.hackathons));
+    if (legacy) clearLegacy();
+  }, [feed, updateTracker]);
+
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setF((prev) => ({ ...prev, [k]: v }));
 
   const now = useNow();
   // The feed can be up to ~2h old (CDN cache), so drop anything that closed since it was built.
   const all = useMemo(() => (feed?.hackathons ?? []).filter((h) => !isClosed(h, now)), [feed, now]);
-  const res = useMemo(() => applyFilters(all, f, { saved, applied }, now), [all, f, saved, applied, now]);
+  const res = useMemo(() => applyFilters(all, f, now), [all, f, now]);
   // Confirmed matches first, then the ones the platform is silent about (with a note on each row).
   const results = useMemo(
     () => [...res.sure.map((h) => ({ h, unknown: [] as Unknown[] })), ...res.unsure],
@@ -144,8 +119,9 @@ export default function Explorer() {
   }, [all]);
 
   const openCount = all.filter((h) => h.status === "open").length;
-  const savedCount = all.filter((h) => hasMark(saved, h)).length;
-  const appliedCount = all.filter((h) => hasMark(applied, h)).length;
+  const inIndia = all.filter((h) => h.country === "India").length;
+  const closingSoon = all.filter((h) => h.deadline && +new Date(h.deadline) - now < 3 * 86400000).length;
+  const globe = useMemo(() => globePoints(all, now), [all, now]);
   const activeCount =
     f.modes.length + f.statuses.length + f.sources.length + (f.country ? 1 : 0) + (f.theme ? 1 : 0) +
     (f.within ? 1 : 0) + (f.cashOnly ? 1 : 0) + (f.soloOnly ? 1 : 0) + (f.beginner ? 1 : 0) + (f.hidePaid ? 1 : 0);
@@ -153,38 +129,66 @@ export default function Explorer() {
   const partial = feed?.sources.filter((s) => s.ok && s.warnings?.length) ?? [];
 
   return (
-    <div className="shell">
-      <header className="top">
-        <a className="brand" href="/" aria-label="HackHunt home">
-          <span className="mark" aria-hidden>H</span>HackHunt
-        </a>
-        <h1 className="headline">
-          {feed ? (
-            <>
-              <span className="count">{all.length}</span> hackathons you can still get into.
-            </>
-          ) : (
-            "Finding every hackathon you can still get into…"
-          )}
-        </h1>
-        <p className="sub">
-          Pulled from Devpost, MLH, Devfolio, Unstop and HackerEarth every hour, sorted by the deadline that
-          matters. {feed ? `${openCount} are taking registrations right now.` : ""}
-        </p>
-        <label className="search">
-          <span className="sr">Search hackathons</span>
-          <svg viewBox="0 0 24 24" aria-hidden>
-            <circle cx="11" cy="11" r="7" />
-            <path d="m20 20-3.5-3.5" />
-          </svg>
-          <input
-            type="search"
-            placeholder="Search by name, theme, city or organiser"
-            value={f.q}
-            onChange={(e) => set("q", e.target.value)}
-          />
-        </label>
-      </header>
+    <>
+      <section className="hero" aria-labelledby="hero-h" data-enter>
+        <div className="hero__in">
+          <div className="hero__copy">
+            <h1 id="hero-h" className="hero__h1">
+              <span className="line"><span>Every hackathon</span></span>
+              <span className="line"><span>you can still</span></span>
+              <span className="line"><span>get into.</span></span>
+            </h1>
+            <p className="hero__lead enter-up" style={{ ["--d" as string]: 0 }}>
+              One list from Devpost, MLH, Devfolio, Unstop and HackerEarth, refreshed every hour. Closed events drop
+              out, the nearest deadline comes first, and prizes are shown in rupees.
+            </p>
+            <label className="search enter-up" style={{ ["--d" as string]: 1 }}>
+              <span className="sr">Search hackathons</span>
+              <svg viewBox="0 0 24 24" aria-hidden>
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.5-3.5" />
+              </svg>
+              <input
+                type="search"
+                placeholder="Search by name, theme, city or organiser"
+                value={f.q}
+                onChange={(e) => set("q", e.target.value)}
+              />
+              <a className="search__go" href="#main">
+                See the list
+              </a>
+            </label>
+            <dl className="stats enter-up" style={{ ["--d" as string]: 2 }}>
+              <div>
+                <dt>open now</dt>
+                <dd>{feed ? <CountUp to={all.length} /> : "—"}</dd>
+              </div>
+              <div>
+                <dt>in India</dt>
+                <dd>{feed ? <CountUp to={inIndia} /> : "—"}</dd>
+              </div>
+              <div className="stats__hot">
+                <dt>close in 3 days</dt>
+                <dd>{feed ? <CountUp to={closingSoon} /> : "—"}</dd>
+              </div>
+              <div>
+                <dt>taking registrations</dt>
+                <dd>{feed ? <CountUp to={openCount} /> : "—"}</dd>
+              </div>
+            </dl>
+          </div>
+          <div className="hero__visual" aria-hidden>
+            <Globe points={globe.points} online={globe.online} />
+            <ul className="legend">
+              <li className="legend__lime">in person</li>
+              <li className="legend__hot">closes in 3 days</li>
+              <li className="legend__ring">online, in orbit</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <div className="shell" id="main">
 
       <div className="body">
         <aside className={`panel ${panelOpen ? "open" : ""}`} aria-label="Filters">
@@ -193,7 +197,7 @@ export default function Explorer() {
             {activeCount > 0 && (
               <button
                 className="link"
-                onClick={() => setF({ ...DEFAULT_FILTERS, q: f.q, sort: f.sort, tab: f.tab })}
+                onClick={() => setF({ ...DEFAULT_FILTERS, q: f.q, sort: f.sort })}
               >
                 Clear {activeCount}
               </button>
@@ -311,25 +315,6 @@ export default function Explorer() {
 
         <main className="list">
           <div className="toolbar">
-            <div className="tabs" role="tablist">
-              {(
-                [
-                  ["all", "All"],
-                  ["saved", `Saved ${savedCount || ""}`],
-                  ["applied", `Applied ${appliedCount || ""}`],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  role="tab"
-                  aria-selected={f.tab === id}
-                  className={f.tab === id ? "on" : ""}
-                  onClick={() => set("tab", id)}
-                >
-                  {label.trim()}
-                </button>
-              ))}
-            </div>
             <button className="filters-btn" onClick={() => setPanelOpen(true)}>
               Filters{activeCount ? ` (${activeCount})` : ""}
             </button>
@@ -376,15 +361,9 @@ export default function Explorer() {
 
           {feed && results.length === 0 && (
             <div className="empty">
-              {f.tab === "saved" ? (
-                <p>Nothing saved yet. Tap the bookmark on any hackathon to keep it here.</p>
-              ) : f.tab === "applied" ? (
-                <p>Mark hackathons as applied after you register, and they’ll collect here.</p>
-              ) : (
-                <p>No hackathons match these filters. Remove one or two to see more.</p>
-              )}
+              <p>No hackathons match these filters. Remove one or two to see more.</p>
               {activeCount > 0 && (
-                <button className="link" onClick={() => setF({ ...DEFAULT_FILTERS, tab: f.tab })}>
+                <button className="link" onClick={() => setF(DEFAULT_FILTERS)}>
                   Clear all filters
                 </button>
               )}
@@ -404,10 +383,9 @@ export default function Explorer() {
                   h={h}
                   now={now}
                   unknown={unknown}
-                  saved={hasMark(saved, h)}
-                  applied={hasMark(applied, h)}
-                  onSave={() => toggleSaved(idsOf(h))}
-                  onApplied={() => toggleApplied(idsOf(h))}
+                  tracked={findItem(tracker, h)}
+                  onTrack={(stage) => updateTracker((s) => track(s, h, stage))}
+                  onUntrack={(key) => updateTracker((s) => untrack(s, key))}
                   onTheme={(t) => set("theme", t)}
                 />
               </Fragment>
@@ -435,7 +413,7 @@ export default function Explorer() {
                 {(failed.length > 0 || partial.length > 0) && " We’ll try again within 10 minutes."}
               </p>
               <p>
-                Saved and applied marks stay in this browser only. Always check eligibility on the event page before
+                Your tracker is stored in this browser only (export a backup from the tracker page). Always check eligibility on the event page before
                 you register.
               </p>
             </footer>
@@ -443,6 +421,7 @@ export default function Explorer() {
         </main>
       </div>
       {panelOpen && <div className="scrim" onClick={() => setPanelOpen(false)} />}
-    </div>
+      </div>
+    </>
   );
 }

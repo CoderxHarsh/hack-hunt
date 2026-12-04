@@ -1,6 +1,6 @@
 # HackHunt — project context
 
-A single page that lists every open hackathon from Devpost, MLH, Devfolio, Unstop and HackerEarth, sorted by deadline, with filters, a Saved/Applied list (localStorage) and a public JSON API. There is no database and no login. Data is scraped live from unofficial endpoints and cached.
+Two pages: `/` lists every open hackathon from Devpost, MLH, Devfolio, Unstop and HackerEarth, sorted by deadline, with filters and a three.js globe hero; `/tracker` is the user's application board (Saved → Registered → Team ready → Submitted → Won / Not selected / Dropped, with notes). Plus a public JSON API. There is no database and no login: data is scraped live from unofficial endpoints and cached; the tracker lives in localStorage.
 
 The owner writes in Hinglish. Reply in Hinglish unless asked otherwise.
 
@@ -10,7 +10,7 @@ The owner writes in Hinglish. Reply in Hinglish unless asked otherwise.
 npm install
 npm run dev                    # live data, http://localhost:3000
 HACKHUNT_MOCK=1 npm run dev    # fixtures only, no network (PowerShell: $env:HACKHUNT_MOCK=1; npm run dev)
-npm test                       # tsx tests/run.ts — 28 tests: adapters (fixtures), finalize/merge, geo, filters, format, paging
+npm test                       # tsx tests/run.ts — 31 tests: adapters (fixtures), finalize/merge, geo, filters, format, paging, tracker
 npx tsc --noEmit               # typecheck
 npm run build                  # Next production build
 ```
@@ -21,15 +21,17 @@ There is no ESLint, Prettier or CI yet. Git repo on `main` (see Decisions for co
 
 - Next.js 16 (App Router), React 19, TypeScript strict, path alias `@/*` → project root
 - `cheerio` for the MLH HTML page only
-- Plain CSS in `app/globals.css` (no Tailwind). Fonts come from Google Fonts via `<link>` in `app/layout.tsx`
+- Plain CSS in `app/globals.css` (no Tailwind). Geist + Geist Mono via `next/font/google` (self-hosted) in `app/layout.tsx`
+- `three` for the hero globe only, loaded with `next/dynamic` (`ssr: false`) so it never blocks the list
 - Tests: a small hand-written runner in `tests/run.ts` (no Jest/Vitest)
 - Deploy target: Vercel (see README)
 
 ## Layout
 
 ```
-app/layout.tsx                 metadata, fonts, inline SVG favicon
+app/layout.tsx                 metadata, next/font, favicon, skip link, <SiteNav/> on every page
 app/page.tsx                   renders <Explorer/> (the page is static; all data is fetched on the client)
+app/tracker/page.tsx           renders <Tracker/>
 app/api/hackathons/route.ts    GET → FeedResponse. force-dynamic, CORS *. CDN cache 1h (+1h stale) when complete, 10 min when a source failed/partial (`isDegraded`)
 lib/geo.ts                     country codes/aliases + inferring a country from free-text locations
 lib/status.ts                  closesAt()/isClosed(), shared by server and client
@@ -40,14 +42,23 @@ lib/filters.ts                 Filters type, URL <-> filters, applyFilters() + s
 lib/format.ts                  countdown(), dates, team label, Google Calendar link
 lib/util.ts                    fetch helpers (15s timeout, custom UA), pool(), rough FX table toUSD(), string helpers
 lib/mock.ts                    builds a feed from tests/fixtures for HACKHUNT_MOCK=1
-components/Explorer.tsx        the whole client UI: filters panel, tabs, list, paging (40 at a time), footer
-components/Row.tsx             one hackathon row: countdown, thumb, facts, prize, Apply/Save/Applied/Calendar
+lib/tracker.ts                 tracker state as pure functions: STAGES, track/setStage/setNotes/untrack, refreshFromFeed,
+                               migrateLegacy (old hh:saved/hh:applied), parseState/mergeStates (backup import), timeline
+components/useTracker.ts       localStorage "hh:tracker" + useSyncExternalStore hook (syncs across tabs)
+components/useNow.ts           clock that ticks every minute and on tab focus
+components/SiteNav.tsx         sticky nav: Explore / My applications (count)
+components/Explorer.tsx        list page: hero (h1, search, CountUp stats, globe), filters panel, list, paging (40), footer
+components/Row.tsx             one row: countdown, thumb, facts, prize, Apply (+ "or apply on"), stage menu, bookmark, calendar
+components/Tracker.tsx         /tracker: pipeline counts, 5-column board, drag-and-drop, notes, export/import
+components/CountUp.tsx         hero numbers counting up once
+components/globe/              Globe.tsx (three.js), points.ts (event → lon/lat), land.ts (coastlines from the design kit)
 tests/fixtures/*               saved real API responses (JSON) and an MLH HTML sample
 ```
 
 ## Data model rules
 
-- `Hackathon.id` is `<source>-<native id>` (MLH: slug of title + year). Saved/Applied marks in localStorage (`hh:saved`, `hh:applied`) are keyed by this id, so changing an id format loses users' marks.
+- `Hackathon.id` is `<source>-<native id>` (MLH: slug of title + year). Tracker items store every id an event was seen under (`TrackedItem.ids`) and are matched with `findItem()`, so changing an id format orphans users' tracker items: don't.
+- The tracker keeps a `Snapshot` of each event, so it still shows events that have closed and left the feed. `refreshFromFeed()` updates snapshots when the feed loads. Storage is versioned (`version: 1`); `parseState()` validates and drops bad items one by one (and any non-http link).
 - `deadline` means different things per source. Keep this in mind for sorting and labels:
 
 | Source | `deadline` is | `status` from | Notes |
@@ -64,7 +75,7 @@ tests/fixtures/*               saved real API responses (JSON) and an MLH HTML s
 - Countries: `finalize()` runs `normalizeCountry()` / `inferCountry()` (`lib/geo.ts`) so every event has one spelling ("India", never "IN"). Add new places to the right tier in `geo.ts` (country > region > city); leave ambiguous names out.
 - Cross-listed events: `mergeDuplicates()` (`lib/aggregate.ts`) groups listings whose `eventKey()` (title without a trailing year) matches **and** any of their dates are within 10 days. The richest listing (not MLH if possible) is the main row, its empty fields are filled from the others, and the others go in `alternates`. Always use `sourcesOf(h)` / `idsOf(h)` / `hasMark()` (`lib/types.ts`) rather than `h.source` / `h.id` when filtering by platform or checking marks.
 - `finalize()` is shared by the live feed, mock feed and tests. It drops every event where `isClosed()` (`lib/status.ts`) is true: deadline, else end date, in the past.
-- Statuses are only `open` and `upcoming`. There is no "ongoing"/"Live": an event you can't join any more is removed. The client re-runs `isClosed()` every minute (`useNow` in `Explorer.tsx`) because the cached feed can be ~2h old.
+- Statuses are only `open` and `upcoming`. There is no "ongoing"/"Live": an event you can't join any more is removed. The client re-runs `isClosed()` every minute (`components/useNow.ts`) because the cached feed can be ~2h old.
 - `lib/status.ts` must stay client-safe. Never import `lib/aggregate.ts` from components (it pulls in cheerio and the fetchers).
 
 ## Adding or fixing a source
@@ -92,7 +103,7 @@ Filters and data quality
 - ✅ **F3** Countries mix full names and codes; aliases cover only ~20 codes.
 - ✅ **F4** `toUSD()` uses rate 1 for unknown currencies; Devpost prize parsing strips all non-digits, so text with two numbers becomes one big number.
 - **F5** MLH `deadline` is the start date, so sorting by deadline mixes registration deadlines with start dates.
-- **F6** Saved/Applied items vanish once the event ends (to fix in the Phase 2 tracker). ✅ Fixed: marks no longer get lost when the main listing switches source.
+- ✅ **F6** Saved/Applied items vanished once the event ended. The tracker keeps a snapshot, so they stay.
 
 Caching and reliability
 - ✅ **C1** A partial failure (one source down) is cached as long as a full success (1h memo, 1h CDN + 24h stale).
@@ -101,10 +112,10 @@ Caching and reliability
 
 Frontend, SEO, performance
 - **P1** `/` is a static shell; all content loads after a client fetch. No hackathons in the HTML (SEO, slow first paint).
-- **P2** Google Fonts loaded with `<link>` instead of `next/font`.
+- ✅ **P2** Google Fonts loaded with `<link>` instead of `next/font`.
 - **P3** No OG image, sitemap or robots.txt.
 - ✅ **P4** Countdown does not tick; `en-IN` locale is hardcoded for all dates. (Countdown ticks every minute; IST is now deliberate, see Decisions.)
-- **P5** Small: unused `<Suspense>` in `page.tsx`, dead `"__online"` country branch in `applyFilters`, footer grammar for 3+ failed sources, placeholder UA URL in `lib/util.ts`, tablist without tabpanels.
+- **P5** Small: placeholder UA URL in `lib/util.ts` (needs the real site URL once deployed). Done: unused `<Suspense>`, dead `"__online"` branch, footer grammar, tablist.
 
 Tooling
 - **T1** No ESLint/Prettier, no CI. (Git repo initialised 2026-12-04.)
@@ -122,9 +133,20 @@ Phase 1, data bugs: ✅ done 2026-12-04 (commits 53c034a → the "Add tests for 
 5. Reliability (C1, C2, C3): sources report `partial` when a page fails or the page cap is hit. Partial feeds are cached for 10 minutes, not an hour. The footer says which source is incomplete.
 6. Tests for all of the above, plus `filters.ts` and `format.ts` (T2).
 
-Phase 2, application tracker: details pending (see Decisions).
+Phase 2, application tracker: ✅ done 2026-12-04. `/tracker` page, full stages, notes, backup export/import, migration from the old Saved/Applied lists.
 
-Phase 3: render the first page of results on the server (P1), `next/font` (P2), OG image, sitemap and robots (P3), small cleanups (P4, P5), ESLint (T1).
+Phase 3, UI polish: ✅ done 2026-12-04. Dark "build night" design, three.js globe hero, entrance motion, hover layer, View Transitions on the board. `next/font` (P2).
+
+Next (not started): render the first page of results on the server (P1), OG image, sitemap and robots (P3), ESLint (T1), theme normalisation (F2), MLH deadline wording (F5), deadline reminders (asked about, not chosen yet).
+
+## Design rules (Phase 3)
+
+Direction from the `design-taste-frontend` skill, adapted to an app (it is built for landing pages; its one-section-per-screen layout and finish gate were deliberately not applied, because the list has to be usable right under the hero).
+- Palette `soot-pale-lime` (bg #0f0f0f, surface #1a1a1a, accent #dafa9c on #0f0f0f ink) and Geist / Geist Mono, dealt for a developer tool. Tokens are at the top of `globals.css`; use them, never new colours. Coral `--hot` = closes within 3 days, amber `--soon` = within 7. No violet.
+- Motion: the hero/tracker heading rises line by line once on load (`[data-enter]`, `.line`, `.enter-up`), numbers count up once, the globe turns. Hover only on fine pointers: buttons step up 1px and press to scale .985, cards lift 2px, nav underline draws. Nothing fades in on scroll. Everything rests under `prefers-reduced-motion`.
+- The globe is the page's one effect: one WebGL context, lazy-loaded, stops off screen and in background tabs, has a pause button, a still frame under reduced motion and a CSS still without WebGL. Don't add a second canvas effect.
+- Tap targets 40-44px, focus ring 2px lime. Check 1440, 1024, 768 and 390 wide.
+- Screenshots without a browser extension: `node ~/.claude/skills/design-taste-frontend/scripts/shoot.mjs --url http://localhost:<port>/ --w 1440 --h 900 --wait 5000 --out shots/x.png --profile .taste-skill/chrome-shoot --no-tiles` (`shots/` and `.taste-skill/` are git-ignored).
 
 ## Decisions
 
@@ -139,3 +161,9 @@ Record product decisions here as they are made (date, decision, why).
 - **Unknown values are shown, not hidden.** If a filter field is unknown for an event (solo allowed, beginner, free entry, exact deadline time), keep the event in results with a note telling the user to check on the event page.
 - **Git:** repo initialised on `main`. Commits are authored only by the user's own git identity. Never add a Claude `Co-Authored-By` line or a "Generated with Claude Code" line.
 - **Hosting:** local only for now, not deployed.
+
+2026-12-04 (tracker and polish):
+- **Tracker:** full stages (Saved, Registered, Team ready, Submitted, then Won / Not selected / Dropped), notes on every event, its own page `/tracker`. Reminders were not asked for, so none (the row's Google Calendar button covers deadlines).
+- **Tracker backup:** export/import JSON, because localStorage is the only copy. Import merges; the newer copy of an event wins.
+- **UI:** polish with three.js and motion, inspired by motion-design sites. Done as a dark theme with a data-driven globe (real events as points).
+- **Deploy:** the owner deploys it themselves after the polish.

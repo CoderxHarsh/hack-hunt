@@ -8,7 +8,10 @@ Every open hackathon in one list: online and in person, from **Devpost, MLH, Dev
 - Only events you can still get into: once registration closes, the event leaves the list
 - Filters: online / in person / hybrid, country, status (registrations open, opens soon), deadline window, theme, cash prize, solo allowed, beginner friendly, free entry, hide invite-only, platform
 - Sort by deadline, start date, biggest prize (converted to approximate USD) or most registrations
-- **Saved** and **Applied** tabs (stored in your browser's localStorage, no login needed)
+- **My applications** (`/tracker`): a board from Saved → Registered → Team ready → Submitted → Result (won, not selected, dropped), with notes on every event, drag-and-drop between stages and a stage menu on each row of the list. Stored in the browser's localStorage (no login); Export / Import backup as JSON
+- The same event listed on several platforms is one row with "Apply on …" links for each
+- Dates in IST, prizes in rupees (original currency shown beside it); details a platform doesn't publish are shown as "check the event page" instead of hiding the event
+- Hero globe (three.js, lazy-loaded): every in-person event is a point, events closing within 3 days glow coral, online events orbit as a ring
 - Add any deadline to Google Calendar in one click
 - Filters live in the URL, so you can share a link like `/?modes=online&cashOnly=1&within=7`
 - Public JSON API at `/api/hackathons` (CORS enabled)
@@ -19,7 +22,7 @@ Every open hackathon in one list: online and in person, from **Devpost, MLH, Dev
 npm install
 npm run dev            # live data → http://localhost:3000
 HACKHUNT_MOCK=1 npm run dev   # offline sample data, for UI work
-npm test               # adapter tests against real API samples
+npm test               # 31 tests: adapters (real API samples), merging, filters, formatting, tracker
 ```
 
 ## Deploy (Vercel, free)
@@ -36,7 +39,8 @@ Data is cached at the CDN for 1 hour (`s-maxage=3600, stale-while-revalidate`), 
 lib/sources/*.ts   one adapter per platform → normalised Hackathon objects
 lib/aggregate.ts   runs all adapters in parallel, drops ended events, removes duplicates
 app/api/hackathons the cached JSON endpoint
-components/        the client UI (filters, rows, saved/applied)
+components/        the client UI: Explorer (list + filters), Row, Tracker board, globe/ (three.js hero)
+lib/tracker.ts     tracker state as pure functions (stages, notes, backup merge)
 ```
 
 Endpoints used (all public, unauthenticated):

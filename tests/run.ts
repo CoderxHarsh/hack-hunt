@@ -10,6 +10,10 @@ import { parseMlhHtml, parseMlhDate } from "../lib/sources/mlh";
 import { eventKey, finalize } from "../lib/aggregate";
 import { hasMark, idsOf, isDegraded, sourcesOf } from "../lib/types";
 import { fetchPaged } from "../lib/util";
+import {
+  EMPTY, countByStage, findItem, mergeStates, migrateLegacy, nextStage, parseState, refreshFromFeed, setNotes,
+  setStage, timeline, track, untrack,
+} from "../lib/tracker";
 import { isClosed } from "../lib/status";
 import { calendarUrl, countdown, dateRange, fullDateTime, inrShort, listJoin, prizeView, shortDate, teamLabel } from "../lib/format";
 import { DEFAULT_FILTERS, applyFilters, filtersFromQuery, filtersToQuery, type Filters, type SortKey } from "../lib/filters";
@@ -155,8 +159,7 @@ test("cross-listed event becomes one row with apply options", () => {
   assert.ok(hasMark(new Set(["unstop-1"]), m));
   assert.deepEqual(idsOf(m), [base.id, "unstop-1"]);
   // Platform filter matches alternates too.
-  const marks = { saved: new Set<string>(), applied: new Set<string>() };
-  assert.equal(applyFilters(out, { ...DEFAULT_FILTERS, sources: ["unstop"] }, marks, +now).sure.length, 1);
+  assert.equal(applyFilters(out, { ...DEFAULT_FILTERS, sources: ["unstop"] }, +now).sure.length, 1);
 });
 
 test("same name, far-apart dates: kept as two events", () => {
@@ -188,9 +191,8 @@ test("registration closed but event not over: dropped, not shown as live", () =>
 test("client filter drops events that closed after the feed was cached", () => {
   const [df] = JSON.parse(fx("devfolio.json")).result.map(normalizeDevfolio);
   const h = { ...df, deadline: "2026-12-04T12:00:00.000Z", endDate: undefined };
-  const marks = { saved: new Set<string>(), applied: new Set<string>() };
-  assert.equal(applyFilters([h], DEFAULT_FILTERS, marks, +new Date("2026-12-04T11:00:00Z")).sure.length, 1);
-  assert.equal(applyFilters([h], DEFAULT_FILTERS, marks, +new Date("2026-12-04T12:30:00Z")).sure.length, 0);
+  assert.equal(applyFilters([h], DEFAULT_FILTERS, +new Date("2026-12-04T11:00:00Z")).sure.length, 1);
+  assert.equal(applyFilters([h], DEFAULT_FILTERS, +new Date("2026-12-04T12:30:00Z")).sure.length, 0);
 });
 
 test("old share links with removed status values still work", () => {
@@ -251,15 +253,14 @@ test("unknown is shown as 'might match', no is dropped", () => {
   const yes = { ...base, id: "yes", soloAllowed: true };
   const no = { ...base, id: "no", soloAllowed: false };
   const dunno = { ...base, id: "dunno", soloAllowed: undefined };
-  const marks = { saved: new Set<string>(), applied: new Set<string>() };
-  const r = applyFilters([no, dunno, yes], { ...DEFAULT_FILTERS, soloOnly: true }, marks, now);
+  const r = applyFilters([no, dunno, yes], { ...DEFAULT_FILTERS, soloOnly: true }, now);
   assert.deepEqual(r.sure.map((h) => h.id), ["yes"]);
   assert.deepEqual(r.unsure.map((u) => [u.h.id, u.unknown]), [["dunno", ["solo entry"]]]);
   // Country filter: online never matches, unknown country goes to "might".
   const inPerson = { ...base, id: "ip", mode: "in-person" as const, country: undefined };
   const online = { ...base, id: "on", mode: "online" as const, country: undefined };
   const india = { ...base, id: "in", mode: "in-person" as const, country: "India" };
-  const c = applyFilters([inPerson, online, india], { ...DEFAULT_FILTERS, country: "India" }, marks, now);
+  const c = applyFilters([inPerson, online, india], { ...DEFAULT_FILTERS, country: "India" }, now);
   assert.deepEqual(c.sure.map((h) => h.id), ["in"]);
   assert.deepEqual(c.unsure.map((u) => u.h.id), ["ip"]);
 });
@@ -313,34 +314,32 @@ const sample = () => {
   return { ...df, inviteOnly: false, themes: [], tags: [] } as Hackathon;
 };
 const NOW = +new Date("2026-12-04T10:00:00Z");
-const NO_MARKS = { saved: new Set<string>(), applied: new Set<string>() };
 
 test("filters survive a round trip through the URL", () => {
   const f = { ...DEFAULT_FILTERS, q: "ai web3", modes: ["online", "hybrid"] as Mode[], country: "India", within: 7,
-    cashOnly: true, hideInvite: false, sort: "prize" as const, tab: "saved" as const };
+    cashOnly: true, hideInvite: false, sort: "prize" as const };
   assert.deepEqual(filtersFromQuery(filtersToQuery(f)), f);
   assert.equal(filtersToQuery(DEFAULT_FILTERS), ""); // defaults keep the URL clean
   assert.equal(filtersFromQuery("sort=bogus&tab=bogus&within=abc").sort, "deadline");
 });
 
-test("search, invite-only, theme, mode and tabs", () => {
+test("search, invite-only, theme, mode", () => {
   const a = { ...sample(), id: "a", title: "Kerala AI Sprint", themes: ["AI"], mode: "online" as const };
   const b = { ...sample(), id: "b", title: "Web3 Jam", inviteOnly: true, mode: "in-person" as const };
-  const ids = (f: Partial<Filters>, marks = NO_MARKS) => applyFilters([a, b], { ...DEFAULT_FILTERS, ...f }, marks, NOW).sure.map((h) => h.id);
+  const ids = (f: Partial<Filters>) => applyFilters([a, b], { ...DEFAULT_FILTERS, ...f }, NOW).sure.map((h) => h.id);
   assert.deepEqual(ids({}), ["a"]); // invite-only hidden by default
   assert.deepEqual(ids({ hideInvite: false }).sort(), ["a", "b"]);
   assert.deepEqual(ids({ q: "kerala sprint" }), ["a"]); // every word must match
   assert.deepEqual(ids({ q: "kerala jam" }), []);
   assert.deepEqual(ids({ theme: "AI" }), ["a"]);
   assert.deepEqual(ids({ modes: ["in-person"], hideInvite: false }), ["b"]);
-  assert.deepEqual(ids({ tab: "applied", hideInvite: false }, { saved: new Set(), applied: new Set(["b"]) }), ["b"]);
 });
 
 test("sort orders", () => {
   const mk = (id: string, deadline: string, prizeUSD?: number, participants?: number) =>
     ({ ...sample(), id, deadline, prizeUSD, participants, startDate: undefined });
   const list = [mk("late", "2026-12-30T00:00:00Z", 100, 5), mk("soon", "2026-12-06T00:00:00Z", 5000, 50), mk("mid", "2026-12-15T00:00:00Z", undefined, 500)];
-  const order = (sort: SortKey) => applyFilters(list, { ...DEFAULT_FILTERS, sort }, NO_MARKS, NOW).sure.map((h) => h.id);
+  const order = (sort: SortKey) => applyFilters(list, { ...DEFAULT_FILTERS, sort }, NOW).sure.map((h) => h.id);
   assert.deepEqual(order("deadline"), ["soon", "mid", "late"]);
   assert.deepEqual(order("prize"), ["soon", "late", "mid"]);
   assert.deepEqual(order("popular"), ["mid", "soon", "late"]);
@@ -369,6 +368,61 @@ test("team label and calendar link", () => {
   const url = new URL(calendarUrl({ ...sample(), title: "X", deadline: "2026-12-05T18:29:00.000Z", url: "https://x.dev" })!);
   assert.equal(url.searchParams.get("dates"), "20261205T172900Z/20261205T182900Z");
   assert.equal(url.searchParams.get("text"), "Deadline: X");
+});
+
+test("tracker: track, move through stages, notes, remove", () => {
+  const h = { ...sample(), id: "devfolio-1", alternates: [{ id: "unstop-1", source: "unstop" as const, url: "https://u.co" }] };
+  const t0 = new Date("2026-12-04T10:00:00Z"), t1 = new Date("2026-12-05T10:00:00Z");
+  let s = track(EMPTY, h, "saved", t0);
+  const it = s.items["devfolio-1"];
+  assert.deepEqual(it.ids, ["devfolio-1", "unstop-1"]);
+  assert.equal(it.snapshot.title, h.title);
+  // Found again under the alternate id, e.g. after the main listing switched platform.
+  assert.equal(findItem(s, { ...h, id: "unstop-1", alternates: [] })!.key, "devfolio-1");
+  // Tracking an already-tracked event just moves its stage.
+  s = track(s, { ...h, id: "unstop-1", alternates: [] }, "registered", t1);
+  assert.equal(Object.keys(s.items).length, 1);
+  assert.deepEqual(s.items["devfolio-1"].history.map((x) => x.stage), ["saved", "registered"]);
+  assert.equal(setStage(s, "devfolio-1", "registered", t1), s); // no-op keeps identity (no extra write)
+  s = setNotes(s, "devfolio-1", "Team: Asha, Ravi", t1);
+  assert.equal(s.items["devfolio-1"].notes, "Team: Asha, Ravi");
+  assert.equal(nextStage("registered"), "team");
+  assert.equal(nextStage("submitted"), undefined);
+  assert.equal(countByStage(s).registered, 1);
+  assert.deepEqual(untrack(s, "devfolio-1").items, {});
+});
+
+test("tracker: refresh from feed, migrate old marks, timeline", () => {
+  const h = { ...sample(), id: "devfolio-1", deadline: "2026-12-10T00:00:00Z", endDate: "2026-12-12T00:00:00Z" };
+  let s = track(EMPTY, h);
+  assert.equal(refreshFromFeed(s, [h]), s); // nothing changed → same object
+  const moved = { ...h, deadline: "2026-12-11T00:00:00Z", alternates: [{ id: "mlh-x", source: "mlh" as const, url: "https://m.co" }] };
+  s = refreshFromFeed(s, [moved]);
+  assert.equal(s.items["devfolio-1"].snapshot.deadline, "2026-12-11T00:00:00Z");
+  assert.ok(s.items["devfolio-1"].ids.includes("mlh-x"));
+  const other = { ...sample(), id: "unstop-7" };
+  const m = migrateLegacy(EMPTY, { saved: ["devfolio-1"], applied: ["unstop-7"] }, [h, other]);
+  assert.equal(m.items["devfolio-1"].stage, "saved");
+  assert.equal(m.items["unstop-7"].stage, "registered");
+  const it = s.items["devfolio-1"];
+  assert.equal(timeline(it, +new Date("2026-12-09T00:00:00Z")), "open");
+  assert.equal(timeline(it, +new Date("2026-12-11T12:00:00Z")), "closed");
+  assert.equal(timeline(it, +new Date("2026-12-13T00:00:00Z")), "over");
+});
+
+test("tracker: backups are validated and merged by newest change", () => {
+  const h = { ...sample(), id: "a" };
+  const mine = setNotes(track(EMPTY, h, "saved", new Date("2026-12-01T00:00:00Z")), "a", "old", new Date("2026-12-01T00:00:00Z"));
+  const theirs = setNotes(track(EMPTY, h, "team", new Date("2026-12-02T00:00:00Z")), "a", "new", new Date("2026-12-02T00:00:00Z"));
+  const parsed = parseState(JSON.parse(JSON.stringify({
+    ...theirs,
+    items: { ...theirs.items, bad: { stage: "nope" }, evil: { ...theirs.items.a, snapshot: { title: "x", url: "javascript:alert(1)" } } },
+  })));
+  assert.deepEqual(Object.keys(parsed.items), ["a"]); // bad stage and non-http link dropped
+  const merged = mergeStates(mine, parsed);
+  assert.equal(merged.items.a.notes, "new");
+  assert.equal(merged.items.a.stage, "team");
+  assert.equal(mergeStates(parsed, mine).items.a.notes, "new"); // older copy never overwrites newer
 });
 
 (async () => {

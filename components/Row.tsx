@@ -5,6 +5,16 @@ import type { Hackathon, SourceId } from "@/lib/types";
 import { SOURCE_NAMES, sourcesOf } from "@/lib/types";
 import { calendarUrl, compact, countdown, dateRange, fullDateTime, prizeView, teamLabel } from "@/lib/format";
 import type { Unknown } from "@/lib/filters";
+import { STAGES, type Stage, type TrackedItem } from "@/lib/tracker";
+import Link from "next/link";
+
+function BookmarkIcon({ filled }: { filled: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <path d="M6 3h12v18l-6-4-6 4z" fill={filled ? "currentColor" : "none"} />
+    </svg>
+  );
+}
 
 const MODE_LABEL = { online: "Online", "in-person": "In person", hybrid: "Hybrid" } as const;
 
@@ -27,20 +37,19 @@ export default function Row({
   h,
   now,
   unknown = [],
-  saved,
-  applied,
-  onSave,
-  onApplied,
+  tracked,
+  onTrack,
+  onUntrack,
   onTheme,
 }: {
   h: Hackathon;
   now: number;
   /** Active filters this event's platform says nothing about. */
   unknown?: Unknown[];
-  saved: boolean;
-  applied: boolean;
-  onSave: () => void;
-  onApplied: () => void;
+  /** This event's tracker entry, if the user is tracking it. */
+  tracked?: TrackedItem;
+  onTrack: (stage: Stage) => void;
+  onUntrack: (key: string) => void;
   onTheme: (t: string) => void;
 }) {
   const [imgOk, setImgOk] = useState(true);
@@ -57,7 +66,7 @@ export default function Row({
   const prize = prizeView(h);
 
   return (
-    <li className={`row ${applied ? "is-applied" : ""}`}>
+    <li className={`row ${tracked ? `is-tracked stage-${tracked.stage}` : ""}`}>
       <div
         className={`clock ${cd.tone}`}
         title={
@@ -153,20 +162,36 @@ export default function Row({
             ))}
           </p>
         )}
+        {tracked && (
+          <label className="stage-pick">
+            <span className="sr">Application stage</span>
+            <select value={tracked.stage} onChange={(e) => onTrack(e.target.value as Stage)}>
+              {STAGES.map((st) => (
+                <option key={st.id} value={st.id}>
+                  {st.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="mini">
-          <button onClick={onSave} aria-pressed={saved} title={saved ? "Remove from saved" : "Save for later"}>
-            <svg viewBox="0 0 24 24" aria-hidden>
-              <path d="M6 3h12v18l-6-4-6 4z" fill={saved ? "currentColor" : "none"} />
-            </svg>
-            <span className="sr">{saved ? "Saved" : "Save"}</span>
-          </button>
-          <button onClick={onApplied} aria-pressed={applied} title={applied ? "Unmark as applied" : "Mark as applied"}>
-            <svg viewBox="0 0 24 24" aria-hidden>
-              <circle cx="12" cy="12" r="9" fill={applied ? "currentColor" : "none"} />
-              <path d="m8 12.5 3 3 5-6" stroke={applied ? "white" : "currentColor"} />
-            </svg>
-            <span className="sr">{applied ? "Applied" : "Mark applied"}</span>
-          </button>
+          {!tracked ? (
+            <button onClick={() => onTrack("saved")} title="Save to your tracker">
+              <BookmarkIcon filled={false} />
+              <span className="sr">Save to tracker</span>
+            </button>
+          ) : tracked.stage === "saved" && !tracked.notes ? (
+            <button onClick={() => onUntrack(tracked.key)} aria-pressed title="Remove from your tracker">
+              <BookmarkIcon filled />
+              <span className="sr">Remove from tracker</span>
+            </button>
+          ) : (
+            // Has progress or notes: removing here would lose them, so open it in the tracker instead.
+            <Link href={`/tracker#${encodeURIComponent(tracked.key)}`} className="on" title="Open in your tracker">
+              <BookmarkIcon filled />
+              <span className="sr">Open in tracker</span>
+            </Link>
+          )}
           {cal && (
             <a href={cal} target="_blank" rel="noopener noreferrer" title="Add deadline to Google Calendar">
               <svg viewBox="0 0 24 24" aria-hidden>

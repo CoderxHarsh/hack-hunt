@@ -1,9 +1,8 @@
 import type { Hackathon, Mode, SourceId, Status } from "./types";
-import { SOURCE_NAMES, hasMark, sourcesOf } from "./types";
+import { SOURCE_NAMES, sourcesOf } from "./types";
 import { isClosed } from "./status";
 
 export type SortKey = "deadline" | "start" | "prize" | "popular";
-export type Tab = "all" | "saved" | "applied";
 
 export interface Filters {
   q: string;
@@ -19,7 +18,6 @@ export interface Filters {
   hideInvite: boolean;
   hidePaid: boolean;
   sort: SortKey;
-  tab: Tab;
 }
 
 export const DEFAULT_FILTERS: Filters = {
@@ -36,7 +34,6 @@ export const DEFAULT_FILTERS: Filters = {
   hideInvite: true,
   hidePaid: false,
   sort: "deadline",
-  tab: "all",
 };
 
 const LIST_KEYS = ["modes", "statuses", "sources"] as const;
@@ -56,7 +53,6 @@ export function filtersToQuery(f: Filters): string {
   if (f.within) p.set("within", String(f.within));
   for (const k of BOOL_KEYS) if (f[k] !== DEFAULT_FILTERS[k]) p.set(k, f[k] ? "1" : "0");
   if (f.sort !== "deadline") p.set("sort", f.sort);
-  if (f.tab !== "all") p.set("tab", f.tab);
   return p.toString();
 }
 
@@ -78,8 +74,6 @@ export function filtersFromQuery(search: string): Filters {
   }
   const s = p.get("sort");
   if (s === "start" || s === "prize" || s === "popular") f.sort = s;
-  const t = p.get("tab");
-  if (t === "saved" || t === "applied") f.tab = t;
   return f;
 }
 
@@ -103,7 +97,6 @@ export interface FilterResult {
 export function applyFilters(
   list: Hackathon[],
   f: Filters,
-  marks: { saved: Set<string>; applied: Set<string> },
   now = Date.now(),
 ): FilterResult {
   const words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -112,8 +105,6 @@ export function applyFilters(
 
   for (const h of list) {
     if (isClosed(h, now)) continue;
-    if (f.tab === "saved" && !hasMark(marks.saved, h)) continue;
-    if (f.tab === "applied" && !hasMark(marks.applied, h)) continue;
     if (f.modes.length && !f.modes.includes(h.mode)) continue;
     if (f.statuses.length && !f.statuses.includes(h.status)) continue;
     if (f.sources.length && !sourcesOf(h).some((s) => f.sources.includes(s))) continue;
