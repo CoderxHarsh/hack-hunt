@@ -6,6 +6,7 @@ import { SOURCE_NAMES, sourcesOf } from "@/lib/types";
 import { calendarUrl, compact, countdown, dateRange, fullDateTime, prizeView, teamLabel } from "@/lib/format";
 import type { Unknown } from "@/lib/filters";
 import { STAGES, type Stage, type TrackedItem } from "@/lib/tracker";
+import { HIRING_PERKS, PERK_LABEL } from "@/lib/programs";
 import Link from "next/link";
 
 function BookmarkIcon({ filled }: { filled: boolean }) {
@@ -21,6 +22,7 @@ const MODE_LABEL = { online: "Online", "in-person": "In person", hybrid: "Hybrid
 /** MLH links go to the event's own site, not an MLH form. With several platforms, name the one this button opens. */
 function applyLabel(source: SourceId, several: boolean): string {
   if (source === "mlh") return "Visit site";
+  if (source === "company") return several ? "Apply on company site" : "Apply";
   return several ? `Apply on ${SOURCE_NAMES[source]}` : "Apply";
 }
 
@@ -117,6 +119,23 @@ export default function Row({
             </li>
           ))}
         </ul>
+        {h.company && (
+          <p className="co">
+            <span className="co__name">
+              {h.company.company} · {h.company.program}
+            </span>
+            {h.company.perks.map((p) => (
+              <span key={p} className={`perk perk--${HIRING_PERKS.includes(p) ? "hire" : "money"}`}>
+                {PERK_LABEL[p]}
+              </span>
+            ))}
+            {h.company.perksNote && (
+              <a className="co__src" href={h.company.perksSource} target="_blank" rel="noopener noreferrer" title={h.company.perksNote}>
+                source
+              </a>
+            )}
+          </p>
+        )}
         {unknown.length > 0 && (
           <p className="unsure-note">
             {SOURCE_NAMES[h.source]} doesn’t say {unknown.map((u) => UNKNOWN_TEXT[u]).join(" or ")}. Check the event
@@ -156,7 +175,7 @@ export default function Row({
               <Fragment key={a.id}>
                 {i > 0 && ", "}
                 <a href={a.url} target="_blank" rel="noopener noreferrer">
-                  {a.source === "mlh" ? "event site" : SOURCE_NAMES[a.source]}
+                  {a.source === "mlh" ? "event site" : a.source === "company" ? "the company site" : SOURCE_NAMES[a.source]}
                 </a>
               </Fragment>
             ))}

@@ -17,11 +17,14 @@ export default function SiteNav() {
               <path d="M9 8v16M23 8v16M9 16h14" />
             </svg>
           </span>
-          HackHunt
+          <span className="brand__word">HackHunt</span>
         </Link>
         <nav aria-label="Main">
           <Link href="/" className="nav__link" aria-current={path === "/" ? "page" : undefined}>
             Explore
+          </Link>
+          <Link href="/companies" className="nav__link" aria-current={path === "/companies" ? "page" : undefined}>
+            Companies
           </Link>
           <Link href="/tracker" className="nav__link" aria-current={path === "/tracker" ? "page" : undefined}>
             <span className="nav__long">My applications</span>

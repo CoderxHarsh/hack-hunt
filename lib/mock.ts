@@ -9,6 +9,8 @@ import { normalizeUnstop } from "./sources/unstop";
 import { normalizeHackerEarth } from "./sources/hackerearth";
 import { parseMlhHtml } from "./sources/mlh";
 import { normalizeHack2skill } from "./sources/hack2skill";
+import { attachPrograms, programEvents, programViews } from "./programs";
+import { PROGRAMS_CHECKED_AT, loadPrograms } from "./programs-data";
 
 /** Offline data for local UI work: run with HACKHUNT_MOCK=1 npm run dev */
 export function mockFeed(): FeedResponse {
@@ -24,12 +26,15 @@ export function mockFeed(): FeedResponse {
       return [...d.flagshipEvents, ...d.communityEvents].map((e: any) => normalizeHack2skill(e));
     })(),
   ];
-  const hackathons = finalize(all);
+  const programs = loadPrograms();
+  const hackathons = attachPrograms(finalize([...all, ...programEvents(programs)]), programs);
   return {
     updatedAt: new Date().toISOString(),
     hackathons,
-    sources: (["devpost", "mlh", "devfolio", "unstop", "hackerearth", "hack2skill"] as const).map((id) => ({
+    sources: (["devpost", "mlh", "devfolio", "unstop", "hackerearth", "hack2skill", "company"] as const).map((id) => ({
       id, name: SOURCE_NAMES[id], ok: true, count: hackathons.filter((h) => sourcesOf(h).includes(id)).length,
     })),
+    programs: programViews(programs, hackathons),
+    programsCheckedAt: PROGRAMS_CHECKED_AT,
   };
 }

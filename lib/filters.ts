@@ -1,6 +1,7 @@
 import type { Hackathon, Mode, SourceId, Status } from "./types";
 import { SOURCE_NAMES, sourcesOf } from "./types";
 import { isClosed } from "./status";
+import { HIRING_PERKS } from "./programs";
 
 export type SortKey = "deadline" | "start" | "prize" | "popular";
 
@@ -17,6 +18,10 @@ export interface Filters {
   beginner: boolean;
   hideInvite: boolean;
   hidePaid: boolean;
+  /** Only events run by a company or government program (lib/programs.ts). */
+  companyOnly: boolean;
+  /** Only events known to lead to an interview, PPI, internship or job offer. */
+  hiring: boolean;
   sort: SortKey;
 }
 
@@ -33,6 +38,8 @@ export const DEFAULT_FILTERS: Filters = {
   beginner: false,
   hideInvite: true,
   hidePaid: false,
+  companyOnly: false,
+  hiring: false,
   sort: "deadline",
 };
 
@@ -42,7 +49,7 @@ const ALLOWED: Record<(typeof LIST_KEYS)[number], readonly string[]> = {
   statuses: ["open", "upcoming"] satisfies Status[],
   sources: Object.keys(SOURCE_NAMES),
 };
-const BOOL_KEYS = ["cashOnly", "soloOnly", "beginner", "hideInvite", "hidePaid"] as const;
+const BOOL_KEYS = ["cashOnly", "soloOnly", "beginner", "hideInvite", "hidePaid", "companyOnly", "hiring"] as const;
 
 export function filtersToQuery(f: Filters): string {
   const p = new URLSearchParams();
@@ -110,6 +117,10 @@ export function applyFilters(
     if (f.sources.length && !sourcesOf(h).some((s) => f.sources.includes(s))) continue;
     if (f.theme && !h.themes.includes(f.theme)) continue;
     if (f.hideInvite && h.inviteOnly) continue;
+    if (f.companyOnly && !h.company) continue;
+    // "Known to lead to": only programs whose perks we have a source for. Other events may too, but we can't say,
+    // and putting all of them under "might match" would bury the ones we know.
+    if (f.hiring && !h.company?.perks.some((p) => HIRING_PERKS.includes(p))) continue;
     if (words.length) {
       const hay = haystack(h);
       if (!words.every((w) => hay.includes(w))) continue;

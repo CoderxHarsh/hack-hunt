@@ -7,6 +7,7 @@
  */
 import type { Alternate, Hackathon, Mode, SourceId } from "./types";
 import { idsOf } from "./types";
+import type { CompanyTag } from "./programs";
 
 export type Stage = "saved" | "registered" | "team" | "submitted" | "won" | "not_selected" | "dropped";
 
@@ -56,6 +57,8 @@ export interface Snapshot {
   prizeText?: string;
   prizeUSD?: number;
   prizeCurrency?: string;
+  company?: CompanyTag;
+  opensHint?: string;
 }
 
 export interface TrackedItem {
@@ -80,9 +83,10 @@ export const EMPTY: TrackerState = { version: 1, items: {} };
 
 export function snapshotOf(h: Hackathon): Snapshot {
   const { title, url, source, alternates, organizer, image, mode, location, deadline, deadlineApprox, startDate,
-    endDate, allDay, prizeText, prizeUSD, prizeCurrency } = h;
-  return { title, url, source, alternates, organizer, image, mode, location, deadline, deadlineApprox, startDate,
-    endDate, allDay, prizeText, prizeUSD, prizeCurrency };
+    endDate, allDay, prizeText, prizeUSD, prizeCurrency, company, opensHint } = h;
+  // JSON round-trip drops undefined keys, so a stored snapshot compares equal to a fresh one.
+  return JSON.parse(JSON.stringify({ title, url, source, alternates, organizer, image, mode, location, deadline,
+    deadlineApprox, startDate, endDate, allDay, prizeText, prizeUSD, prizeCurrency, company, opensHint }));
 }
 
 /** The tracked item for this event, matched on any of its ids. */

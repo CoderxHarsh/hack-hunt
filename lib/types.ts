@@ -1,7 +1,10 @@
+import type { CompanyTag, ProgramView } from "./programs";
+
 export type Mode = "online" | "in-person" | "hybrid";
 /** open = taking registrations now, upcoming = registrations not open yet. Closed events are dropped. */
 export type Status = "open" | "upcoming";
-export type SourceId = "devpost" | "mlh" | "devfolio" | "unstop" | "hackerearth" | "hack2skill";
+/** "company": a company or government program read from data/company-programs.json, not a platform. */
+export type SourceId = "devpost" | "mlh" | "devfolio" | "unstop" | "hackerearth" | "hack2skill" | "company";
 
 export interface Hackathon {
   id: string;
@@ -45,6 +48,10 @@ export interface Hackathon {
   deadlineApprox?: boolean;
   /** Same event listed on other platforms (filled by finalize when it merges duplicates). */
   alternates?: Alternate[];
+  /** Set when the event belongs to a company/government program (lib/programs.ts): company, perks. */
+  company?: CompanyTag;
+  /** Only on a not-yet-open program saved to the tracker: "Usually opens Jun – Jul". */
+  opensHint?: string;
 }
 
 export interface Alternate {
@@ -78,6 +85,10 @@ export interface FeedResponse {
   updatedAt: string;
   hackathons: Hackathon[];
   sources: SourceReport[];
+  /** Every company/government program: open (with its event) or coming up (with when it usually opens). */
+  programs?: ProgramView[];
+  /** When data/company-programs.json was last researched (YYYY-MM-DD). */
+  programsCheckedAt?: string;
 }
 
 /** Every platform this event is listed on (main listing first). */
@@ -101,4 +112,5 @@ export const SOURCE_NAMES: Record<SourceId, string> = {
   unstop: "Unstop",
   hackerearth: "HackerEarth",
   hack2skill: "Hack2skill",
+  company: "Company site",
 };

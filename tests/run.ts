@@ -11,6 +11,8 @@ import { normalizeHack2skill } from "../lib/sources/hack2skill";
 import { eventKey, finalize } from "../lib/aggregate";
 import { hasMark, idsOf, isDegraded, sourcesOf } from "../lib/types";
 import { fetchPaged } from "../lib/util";
+import { attachPrograms, nextOpening, programAsHackathon, programEvents, programMatches, programViews } from "../lib/programs";
+import { loadPrograms } from "../lib/programs-data";
 import {
   EMPTY, countByStage, findItem, mergeStates, migrateLegacy, nextStage, parseState, refreshFromFeed, setNotes,
   setStage, timeline, track, untrack,
@@ -442,6 +444,84 @@ test("tracker: backups are validated and merged by newest change", () => {
   assert.equal(merged.items.a.notes, "new");
   assert.equal(merged.items.a.stage, "team");
   assert.equal(mergeStates(parsed, mine).items.a.notes, "new"); // older copy never overwrites newer
+});
+
+test("company programs: data file is well formed", () => {
+  const programs = loadPrograms();
+  assert.ok(programs.length >= 15);
+  assert.equal(new Set(programs.map((p) => p.id)).size, programs.length);
+  for (const p of programs) {
+    assert.ok(/^https:\/\//.test(p.url), p.id);
+    assert.ok(/^https:\/\//.test(p.source), p.id);
+    assert.ok(p.opensIn.every((m) => Number.isInteger(m) && m >= 1 && m <= 12), p.id);
+    assert.ok(p.match.length && p.match.every((r) => r.length && r.every((x) => x === x.toLowerCase())), p.id);
+    if (p.perks.length && p.perksNote) assert.ok(p.perksSource, `${p.id} perks need a source`);
+  }
+});
+
+test("company programs: matching listings, opening months, open editions", () => {
+  const programs = loadPrograms();
+  const byId = (id: string) => programs.find((p) => p.id === id)!;
+  const ev = (title: string, extra: Partial<Hackathon> = {}): Hackathon =>
+    ({ ...sample(), id: `x-${title}`, title, organizer: undefined, ...extra });
+  assert.ok(programMatches(byId("amazon-ml-challenge"), ev("Amazon ML Challenge 2027")));
+  assert.ok(programMatches(byId("flipkart-grid"), ev("Flipkart GRiD 9.0")));
+  assert.ok(!programMatches(byId("flipkart-grid"), ev("Grid Hackathon")));
+  assert.ok(programMatches(byId("smart-india-hackathon"), ev("Smart India Hackathon 2027")));
+  // College qualifiers for SIH are not SIH itself.
+  assert.ok(!programMatches(byId("smart-india-hackathon"), ev("Smart India Hackathon 2026 – VSSUT Burla Internal Hackathon")));
+
+  // Imagine Cup is open on Microsoft's site until 28 Feb 2027, then drops out.
+  const dec = new Date("2026-12-04T10:00:00Z");
+  assert.deepEqual(programEvents(programs, dec).map((h) => h.id), ["company-microsoft-imagine-cup"]);
+  assert.equal(programEvents(programs, new Date("2027-03-02T00:00:00Z")).length, 0);
+  // No published time: shown as the calendar date 28 Feb, not shifted to 1 Mar in IST.
+  assert.equal(countdown(programEvents(programs, dec)[0], +dec).big, "28 Feb");
+
+  // A platform listing of a program gets its perks and the company site as a second place to apply;
+  // our own row for the same program is dropped in favour of the richer platform row.
+  const amazon = ev("Amazon ML Challenge 2027", { id: "unstop-77", source: "unstop" });
+  const own = { ...programEvents(programs, dec)[0], id: "company-amazon-ml-challenge", title: "Amazon ML Challenge" };
+  const out = attachPrograms([amazon, own, ev("Some College Hack")], programs);
+  assert.equal(out.length, 2);
+  const tagged = out.find((h) => h.id === "unstop-77")!;
+  assert.equal(tagged.company!.programId, "amazon-ml-challenge");
+  assert.deepEqual(tagged.alternates!.map((a) => a.id), ["company-amazon-ml-challenge"]);
+  assert.equal(out.find((h) => h.title === "Some College Hack")!.company, undefined);
+
+  // When does it usually open next, seen from December 2026?
+  assert.deepEqual(nextOpening([1, 2, 3], dec), { date: "2027-01-01T00:00:00.000Z", soon: true });
+  assert.deepEqual(nextOpening([6, 7], dec), { date: "2027-06-01T00:00:00.000Z", soon: false });
+  assert.deepEqual(nextOpening([11, 12, 1, 2], dec), { date: "2026-12-01T00:00:00.000Z", soon: true });
+
+  const feed = attachPrograms(programEvents(programs, dec), programs);
+  const views = programViews(programs, feed, dec);
+  assert.equal(views.find((v) => v.id === "microsoft-imagine-cup")!.state, "open");
+  const grid = views.find((v) => v.id === "flipkart-grid")!;
+  assert.equal(grid.state, "upcoming");
+  assert.equal(grid.opensLabel, "Jun – Jul");
+});
+
+test("company programs: filters and tracking before a program opens", () => {
+  const programs = loadPrograms();
+  const now = new Date("2026-12-04T10:00:00Z");
+  const plain = { ...sample(), id: "plain", deadline: "2026-12-20T00:00:00Z" };
+  const infy = attachPrograms([{ ...sample(), id: "infy", title: "HackWithInfy 2027", deadline: "2026-12-20T00:00:00Z" }], programs)[0];
+  const amazon = attachPrograms([{ ...sample(), id: "amz", title: "Amazon ML Challenge 2027", deadline: "2026-12-20T00:00:00Z" }], programs)[0];
+  const ids = (f: Partial<Filters>) => applyFilters([plain, infy, amazon], { ...DEFAULT_FILTERS, ...f }, +now).sure.map((h) => h.id);
+  assert.deepEqual(ids({ companyOnly: true }).sort(), ["amz", "infy"]);
+  assert.deepEqual(ids({ hiring: true }), ["infy"]); // Amazon's listed perk is cash only
+  assert.equal(filtersFromQuery(filtersToQuery({ ...DEFAULT_FILTERS, hiring: true })).hiring, true);
+
+  // Track Flipkart GRiD in December; in June the platform listing arrives and is the same tracker item.
+  const view = programViews(programs, [], now).find((v) => v.id === "flipkart-grid")!;
+  let s = track(EMPTY, programAsHackathon(view), "saved", now);
+  assert.equal(s.items["company-flipkart-grid"].snapshot.opensHint, "Usually opens Jun – Jul");
+  const june = attachPrograms([{ ...sample(), id: "unstop-9", source: "unstop", title: "Flipkart GRiD 9.0", deadline: "2027-07-07T00:00:00Z" }], programs);
+  assert.equal(findItem(s, june[0])!.key, "company-flipkart-grid");
+  s = refreshFromFeed(s, june);
+  assert.equal(s.items["company-flipkart-grid"].snapshot.deadline, "2027-07-07T00:00:00Z");
+  assert.equal(s.items["company-flipkart-grid"].snapshot.opensHint, undefined);
 });
 
 (async () => {

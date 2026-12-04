@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import type { FeedResponse, Mode, SourceId, Status } from "@/lib/types";
 import { SOURCE_NAMES, sourcesOf } from "@/lib/types";
 import { isClosed } from "@/lib/status";
@@ -119,12 +120,14 @@ export default function Explorer() {
   }, [all]);
 
   const openCount = all.filter((h) => h.status === "open").length;
+  const programsOpen = feed?.programs?.filter((p) => p.state === "open").length ?? 0;
   const inIndia = all.filter((h) => h.country === "India").length;
   const closingSoon = all.filter((h) => h.deadline && +new Date(h.deadline) - now < 3 * 86400000).length;
   const globe = useMemo(() => globePoints(all, now), [all, now]);
   const activeCount =
     f.modes.length + f.statuses.length + f.sources.length + (f.country ? 1 : 0) + (f.theme ? 1 : 0) +
-    (f.within ? 1 : 0) + (f.cashOnly ? 1 : 0) + (f.soloOnly ? 1 : 0) + (f.beginner ? 1 : 0) + (f.hidePaid ? 1 : 0);
+    (f.within ? 1 : 0) + (f.cashOnly ? 1 : 0) + (f.soloOnly ? 1 : 0) + (f.beginner ? 1 : 0) + (f.hidePaid ? 1 : 0) +
+    (f.companyOnly ? 1 : 0) + (f.hiring ? 1 : 0);
   const failed = feed?.sources.filter((s) => !s.ok) ?? [];
   const partial = feed?.sources.filter((s) => s.ok && s.warnings?.length) ?? [];
 
@@ -289,6 +292,8 @@ export default function Explorer() {
                 ["soloOnly", "Solo participation allowed"],
                 ["beginner", "Beginner friendly"],
                 ["hidePaid", "Free to enter"],
+                ["companyOnly", "Run by a company"],
+                ["hiring", "Known to lead to an interview, PPI or internship"],
                 ["hideInvite", "Hide invite-only events"],
               ] as const
             ).map(([k, label]) => (
@@ -335,6 +340,19 @@ export default function Explorer() {
               ))}
             </select>
           </div>
+
+          {feed?.programs && (
+            <Link className="programs-strip" href="/companies">
+              <span className="programs-strip__label">Company hackathons</span>
+              <span>
+                <strong>{programsOpen}</strong> open now on company sites, <strong>{feed.programs.length - programsOpen}</strong>{" "}
+                coming up, from Google, Microsoft, JPMorgan, Flipkart and more
+              </span>
+              <svg className="arrow" viewBox="0 0 16 16" aria-hidden>
+                <path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" />
+              </svg>
+            </Link>
+          )}
 
           {feed && (
             <p className="result-count" aria-live="polite">

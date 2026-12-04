@@ -1,6 +1,6 @@
 # HackHunt — project context
 
-Two pages: `/` lists every open hackathon from Devpost, MLH, Devfolio, Unstop, HackerEarth and Hack2skill, sorted by deadline, with filters and a three.js globe hero; `/tracker` is the user's application board (Saved → Registered → Team ready → Submitted → Won / Not selected / Dropped, with notes). Plus a public JSON API. There is no database and no login: data is scraped live from unofficial endpoints and cached; the tracker lives in localStorage.
+Three pages: `/` lists every open hackathon from Devpost, MLH, Devfolio, Unstop, HackerEarth and Hack2skill, sorted by deadline, with filters and a three.js globe hero; `/companies` shows company/government programs that register on their own sites (open now, or when they usually open); `/tracker` is the user's application board (Saved → Registered → Team ready → Submitted → Won / Not selected / Dropped, with notes). Plus a public JSON API. There is no database and no login: data is scraped live from unofficial endpoints and cached; the tracker lives in localStorage.
 
 The owner writes in Hinglish. Reply in Hinglish unless asked otherwise.
 
@@ -32,6 +32,8 @@ There is no ESLint, Prettier or CI yet. Git repo on `main` (see Decisions for co
 app/layout.tsx                 metadata, next/font, favicon, skip link, <SiteNav/> on every page
 app/page.tsx                   renders <Explorer/> (the page is static; all data is fetched on the client)
 app/tracker/page.tsx           renders <Tracker/>
+app/companies/page.tsx         renders <Companies/>
+data/company-programs.json     company/government programs (hand-researched, sources inside)
 app/api/hackathons/route.ts    GET → FeedResponse. force-dynamic, CORS *. CDN cache 1h (+1h stale) when complete, 10 min when a source failed/partial (`isDegraded`)
 lib/geo.ts                     country codes/aliases + inferring a country from free-text locations
 lib/status.ts                  closesAt()/isClosed(), shared by server and client
@@ -42,6 +44,10 @@ lib/filters.ts                 Filters type, URL <-> filters, applyFilters() + s
 lib/format.ts                  countdown(), dates, team label, Google Calendar link
 lib/util.ts                    fetch helpers (15s timeout, custom UA), pool(), rough FX table toUSD(), string helpers
 lib/mock.ts                    builds a feed from tests/fixtures for HACKHUNT_MOCK=1
+lib/programs.ts                programs as pure functions: programMatches, programEvents (open editions → rows),
+                               attachPrograms (tag listings, add company site as alternate), nextOpening, programViews
+lib/programs-data.ts           server-only loader for the JSON (keeps it out of client bundles)
+lib/sources/hack2skill.ts      Hack2skill adapter
 lib/tracker.ts                 tracker state as pure functions: STAGES, track/setStage/setNotes/untrack, refreshFromFeed,
                                migrateLegacy (old hh:saved/hh:applied), parseState/mergeStates (backup import), timeline
 components/useTracker.ts       localStorage "hh:tracker" + useSyncExternalStore hook (syncs across tabs)
@@ -50,6 +56,7 @@ components/SiteNav.tsx         sticky nav: Explore / My applications (count)
 components/Explorer.tsx        list page: hero (h1, search, CountUp stats, globe), filters panel, list, paging (40), footer
 components/Row.tsx             one row: countdown, thumb, facts, prize, Apply (+ "or apply on"), stage menu, bookmark, calendar
 components/Tracker.tsx         /tracker: pipeline counts, 5-column board, drag-and-drop, notes, export/import
+components/Companies.tsx       /companies: open-now and coming-up program cards, region and hiring filters, track
 components/CountUp.tsx         hero numbers counting up once
 components/globe/              Globe.tsx (three.js), points.ts (event → lon/lat), land.ts (coastlines from the design kit)
 tests/fixtures/*               saved real API responses (JSON) and an MLH HTML sample
@@ -78,6 +85,15 @@ tests/fixtures/*               saved real API responses (JSON) and an MLH HTML s
 - `finalize()` is shared by the live feed, mock feed and tests. It drops every event where `isClosed()` (`lib/status.ts`) is true: deadline, else end date, in the past.
 - Statuses are only `open` and `upcoming`. There is no "ongoing"/"Live": an event you can't join any more is removed. The client re-runs `isClosed()` every minute (`components/useNow.ts`) because the cached feed can be ~2h old.
 - `lib/status.ts` must stay client-safe. Never import `lib/aggregate.ts` from components (it pulls in cheerio and the fetchers).
+
+## Company programs (data/company-programs.json)
+
+- One entry per recurring program. Every fact needs a source URL (`source`, `perksSource`); prefer the official page, and say "third-party" in `lastEdition` when it isn't. Never guess perks: leave `perks: []` when no source states them. A perk only from a blog gets a `perksNote` starting "Reported:".
+- `opensIn` = months registration ran in past editions. `current` = an edition open right now (deadline, `deadlineApprox` when no time is published, optional `applyUrl`); remove it or let the deadline pass when it closes.
+- `match` rules are lowercase phrases that must all appear in a listing's title/organiser; add `exclude` for look-alikes (SIH's college "internal" rounds). Test new rules in `tests/run.ts`.
+- A program is "open" when any live listing matches it or `current` is set; otherwise "coming up" with `nextOpening()`.
+- Programs left out on 2026-12-04 because they couldn't be verified: Walmart Sparkathon (official pages 404, no 2026 edition found), Uber HackTag, Société Générale Brainwaves. Re-check before adding.
+- Update `checkedAt` when you re-research. Tracker items for a program use the id `company-<program id>`, and every matching listing carries that id as an alternate, so a program saved before it opens links up when it does. Don't rename program ids.
 
 ## Adding or fixing a source
 
@@ -138,6 +154,8 @@ Phase 2, application tracker: ✅ done 2026-12-04. `/tracker` page, full stages,
 
 Phase 3, UI polish: ✅ done 2026-12-04. Dark "build night" design, three.js globe hero, entrance motion, hover layer, View Transitions on the board. `next/font` (P2).
 
+Company hackathons (2026-12-04): ✅ Step 1 Hack2skill source. ✅ Step 2 watchlist of 19 programs, `/companies`, "Coming up", perks filters, tracking before a program opens. ⏳ Step 3 daily checker (GitHub Action: fetch each program page, headless browser for JS pages, Claude API to read status/deadline/perks, commit the JSON, open an issue for broken links): waiting on the owner's OK for an Anthropic API key. ⏳ Step 4 weekly discovery of new programs: results go to a GitHub PR/issue for the owner to approve, never straight to the site.
+
 Next (not started): render the first page of results on the server (P1), OG image, sitemap and robots (P3), ESLint (T1), theme normalisation (F2), MLH deadline wording (F5), deadline reminders (asked about, not chosen yet).
 
 ## Design rules (Phase 3)
@@ -170,3 +188,8 @@ Record product decisions here as they are made (date, decision, why).
 - **Deploy:** the owner deploys it themselves after the polish.
 - **Design gate:** the skill's finish gate ended `GATE: OPEN 39`; the open FAILs are landing-page structure rules (one section per screen, exact-height hero, `.wrap`, equal row heights) and checker false positives (three.js library shaders, CSS entrance instead of the kit's script). The owner chose to ship as is. Don't restructure the list page to satisfy them.
 - **Deployed** 2026-12-04 to https://hack-hunt-nine.vercel.app/ (Vercel, from the public GitHub repo `CoderxHarsh/hack-hunt`). All five sources load from Vercel's servers.
+
+2026-12-04 (company hackathons):
+- **Company programs:** the starter list is fine (19 verified programs, not the ~30 first mentioned: unverified ones were left out). Show programs that aren't open yet in a "Coming up" section.
+- **New programs found automatically are published only after the owner approves them** (PR or issue), never straight to the site.
+- **Hack2skill** added as a platform source.

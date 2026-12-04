@@ -3,6 +3,8 @@ import { SOURCE_NAMES, isDegraded, sourcesOf } from "./types";
 import { titleKey } from "./util";
 import { isClosed } from "./status";
 import { inferCountry, normalizeCountry } from "./geo";
+import { attachPrograms, programEvents, programViews } from "./programs";
+import { PROGRAMS_CHECKED_AT, loadPrograms } from "./programs-data";
 import { fetchDevpost } from "./sources/devpost";
 import { fetchDevfolio } from "./sources/devfolio";
 import { fetchUnstop } from "./sources/unstop";
@@ -10,7 +12,7 @@ import { fetchMlh } from "./sources/mlh";
 import { fetchHackerEarth } from "./sources/hackerearth";
 import { fetchHack2skill } from "./sources/hack2skill";
 
-const FETCHERS: Record<SourceId, () => Promise<SourceResult>> = {
+const FETCHERS: Record<Exclude<SourceId, "company">, () => Promise<SourceResult>> = {
   devpost: fetchDevpost,
   mlh: fetchMlh,
   devfolio: fetchDevfolio,
@@ -111,7 +113,7 @@ export function mergeDuplicates(list: Hackathon[]): Hackathon[] {
 }
 
 export async function buildFeed(): Promise<FeedResponse> {
-  const ids = Object.keys(FETCHERS) as SourceId[];
+  const ids = Object.keys(FETCHERS) as (keyof typeof FETCHERS)[];
   const settled = await Promise.allSettled(ids.map((id) => FETCHERS[id]()));
   const sources: SourceReport[] = [];
   const all: Hackathon[] = [];
@@ -125,9 +127,13 @@ export async function buildFeed(): Promise<FeedResponse> {
       sources.push({ id, name: SOURCE_NAMES[id], ok: false, count: 0, error: String(r.reason?.message ?? r.reason) });
     }
   });
-  const hackathons = finalize(all);
+  const now = new Date();
+  const programs = loadPrograms();
+  // Company programs open on their own sites join the list; every listing of a program gets its perks.
+  const hackathons = attachPrograms(finalize([...all, ...programEvents(programs, now)], now), programs);
+  sources.push({ id: "company", name: SOURCE_NAMES.company, ok: true, count: 0 });
   for (const s of sources) s.count = hackathons.filter((h) => sourcesOf(h).includes(s.id)).length;
-  return { updatedAt: new Date().toISOString(), hackathons, sources };
+  return { updatedAt: now.toISOString(), hackathons, sources, programs: programViews(programs, hackathons, now), programsCheckedAt: PROGRAMS_CHECKED_AT };
 }
 
 // Simple in-memory cache per server instance (the CDN cache in the route does the heavy lifting).

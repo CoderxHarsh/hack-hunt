@@ -9,6 +9,7 @@ Every open hackathon in one list: online and in person, from **Devpost, MLH, Dev
 - Filters: online / in person / hybrid, country, status (registrations open, opens soon), deadline window, theme, cash prize, solo allowed, beginner friendly, free entry, hide invite-only, platform
 - Sort by deadline, start date, biggest prize (converted to approximate USD) or most registrations
 - **My applications** (`/tracker`): a board from Saved → Registered → Team ready → Submitted → Result (won, not selected, dropped), with notes on every event, drag-and-drop between stages and a stage menu on each row of the list. Stored in the browser's localStorage (no login); Export / Import backup as JSON
+- **Company hackathons** (`/companies`): programs that companies and the government run on their own sites (Google, Microsoft, JPMorgan, Flipkart, Infosys, TCS, Amazon, Samsung, ISRO, NASA and more, 19 to start). Open ones join the main list; the rest show when they usually open, and can be saved to the tracker before they do. Perks (interview, PPI, internship) are shown with their source, and the list can be filtered to events known to lead to an interview
 - The same event listed on several platforms is one row with "Apply on …" links for each
 - Dates in IST, prizes in rupees (original currency shown beside it); details a platform doesn't publish are shown as "check the event page" instead of hiding the event
 - Hero globe (three.js, lazy-loaded): every in-person event is a point, events closing within 3 days glow coral, online events orbit as a ring
@@ -41,6 +42,8 @@ lib/aggregate.ts   runs all adapters in parallel, drops ended events, removes du
 app/api/hackathons the cached JSON endpoint
 components/        the client UI: Explorer (list + filters), Row, Tracker board, globe/ (three.js hero)
 lib/tracker.ts     tracker state as pure functions (stages, notes, backup merge)
+data/company-programs.json   the company/government programs, researched by hand (see CLAUDE.md before editing)
+lib/programs.ts    matching listings to programs, open editions, "usually opens"
 ```
 
 Endpoints used (all public, unauthenticated):

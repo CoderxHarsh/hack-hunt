@@ -22,6 +22,7 @@ import {
   type Stage,
   type TrackedItem,
 } from "@/lib/tracker";
+import { HIRING_PERKS, PERK_LABEL } from "@/lib/programs";
 import { useTracker } from "./useTracker";
 import { useNow } from "./useNow";
 
@@ -237,6 +238,8 @@ function StatusChip({ it, h, when, now }: { it: TrackedItem; h: Hackathon; when:
     return <span className="chip chip--none">{end ? `Results after ${shortDate(end, h.allDay)}` : "Waiting for results"}</span>;
   }
   if (when !== "open") return <span className="chip chip--none">{when === "over" ? "Event over" : "Registration closed"}</span>;
+  // A company program saved before it opened: say when it usually does.
+  if (!h.deadline && h.opensHint) return <span className="chip chip--none">{h.opensHint}</span>;
   const cd = countdown(h, now);
   // Saved: the registration deadline. Registered or team ready: the same date is now your submission deadline.
   const unit = it.stage === "saved" ? cd.unit : `left${h.deadlineApprox ? " (approx.)" : ""}`;
@@ -322,6 +325,15 @@ function Card({
       <p className="card__meta">
         {[h.mode === "online" ? "Online" : h.location || "In person", dates, prize?.main].filter(Boolean).join(" · ")}
       </p>
+      {h.company && h.company.perks.length > 0 && (
+        <p className="co">
+          {h.company.perks.map((x) => (
+            <span key={x} className={`perk perk--${HIRING_PERKS.includes(x) ? "hire" : "money"}`}>
+              {PERK_LABEL[x]}
+            </span>
+          ))}
+        </p>
+      )}
 
       <div className="card__stage">
         <label>
